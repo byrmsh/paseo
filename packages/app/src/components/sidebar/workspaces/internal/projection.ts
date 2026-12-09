@@ -71,6 +71,8 @@ const EMPTY_ROWS: readonly SidebarRowPlacement[] = [];
 const NO_COLLAPSED_PARENTS: ReadonlySet<string> = new Set();
 
 type WorkspaceNesting = ReadonlyMap<string, SidebarWorkspaceNesting>;
+/** Whether a row is a child workspace drawn under the row before it. */
+type IsNestedChild = (item: { workspaceKey: string }) => boolean;
 
 interface ProjectionReuseIndex {
   sections: Map<string, SidebarSection>;
@@ -812,6 +814,7 @@ export function buildSidebarProjection(
   sections.push(
     buildWorkspacesSection({
       input,
+      isNestedChild: (item) => workspaceNesting.get(item.workspaceKey)?.depth === 1,
       reuse,
       pinnedGroups,
       dynamic,
@@ -910,12 +913,13 @@ function buildFilterEmptyWorkspacesSection(args: {
 
 function buildProjectWorkspacesSection(args: {
   input: ProjectionInput;
+  isNestedChild: IsNestedChild;
   reuse: ProjectionReuseIndex;
   pinnedGroups: PinnedSidebarGroups;
   hasPinnedSection: boolean;
   rows: RowBuilders;
 }): SidebarSection {
-  const { input, reuse, pinnedGroups, hasPinnedSection, rows } = args;
+  const { input, isNestedChild, reuse, pinnedGroups, hasPinnedSection, rows } = args;
   const { unpinnedProjects, unpinnedUnownedWorkspaces } = pinnedGroups;
   const layout = resolveWorkspacesSectionLayout({
     projectCount: input.projects.length,
@@ -947,6 +951,7 @@ function buildProjectWorkspacesSection(args: {
   } else {
     body = buildProjectModeBody({
       input,
+      isNestedChild,
       reuse,
       unpinnedProjects,
       unpinnedUnownedWorkspaces,
@@ -970,12 +975,13 @@ function buildProjectWorkspacesSection(args: {
 
 function buildStatusWorkspacesSection(args: {
   input: ProjectionInput;
+  isNestedChild: IsNestedChild;
   reuse: ProjectionReuseIndex;
   dynamic: DynamicGroupingResult;
   hasPinnedSection: boolean;
   rows: RowBuilders;
 }): SidebarSection {
-  const { input, reuse, dynamic, hasPinnedSection, rows } = args;
+  const { input, isNestedChild, reuse, dynamic, hasPinnedSection, rows } = args;
   if (input.workspacesCollapsed) {
     const hiddenItems = dynamic.statusGroups.flatMap((group) =>
       group.rows.map((entry) => rows.fromEntry("section:workspaces", entry)),
@@ -989,6 +995,7 @@ function buildStatusWorkspacesSection(args: {
     buildStatusGroupSection({
       group,
       input,
+      isNestedChild,
       reuse,
       makeRowFromEntry: rows.fromEntry,
     }),
@@ -1015,12 +1022,13 @@ function buildStatusWorkspacesSection(args: {
 
 function buildFlatWorkspacesSection(args: {
   input: ProjectionInput;
+  isNestedChild: IsNestedChild;
   reuse: ProjectionReuseIndex;
   dynamic: DynamicGroupingResult;
   hasPinnedSection: boolean;
   rows: RowBuilders;
 }): SidebarSection {
-  const { input, reuse, dynamic, hasPinnedSection, rows } = args;
+  const { input, isNestedChild, reuse, dynamic, hasPinnedSection, rows } = args;
   if (input.workspacesCollapsed) {
     const hiddenItems = dynamic.ungroupedRows.map((entry) =>
       rows.fromEntry("section:workspaces", entry),
@@ -1035,6 +1043,7 @@ function buildFlatWorkspacesSection(args: {
       ? buildFlatUngroupedSection({
           rows: dynamic.ungroupedRows,
           input,
+          isNestedChild,
           reuse,
           makeRowFromEntry: rows.fromEntry,
         })
@@ -1063,6 +1072,7 @@ function buildFlatWorkspacesSection(args: {
 
 function buildWorkspacesSection(args: {
   input: ProjectionInput;
+  isNestedChild: IsNestedChild;
   reuse: ProjectionReuseIndex;
   pinnedGroups: PinnedSidebarGroups;
   dynamic: DynamicGroupingResult;
@@ -1081,6 +1091,7 @@ function buildWorkspacesSection(args: {
 
 function buildProjectModeBody(args: {
   input: ProjectionInput;
+  isNestedChild: IsNestedChild;
   reuse: ProjectionReuseIndex;
   unpinnedProjects: SidebarProjectEntry[];
   unpinnedUnownedWorkspaces: SidebarWorkspacePlacement[];
@@ -1090,7 +1101,14 @@ function buildProjectModeBody(args: {
     projectSource: "none" | "placement" | "entry",
   ) => SidebarRowPlacement | null;
 }): readonly Block[] {
-  const { input, reuse, unpinnedProjects, unpinnedUnownedWorkspaces, makeRowFromPlacement } = args;
+  const {
+    input,
+    isNestedChild,
+    reuse,
+    unpinnedProjects,
+    unpinnedUnownedWorkspaces,
+    makeRowFromPlacement,
+  } = args;
   const blocks: Block[] = [];
   const workspacePolicy = createWorkspaceVisibilityPolicy<SidebarWorkspacePlacement>(
     input.workspaceEntriesByKey,
@@ -1206,6 +1224,7 @@ function buildProjectModeBody(args: {
         listTestID: `sidebar-workspace-list-${project.viewKey}`,
         moreTestID: `sidebar-project-show-more-${project.viewKey}`,
         leadingListTestID: `sidebar-workspace-list-${project.viewKey}`,
+        isNestedChild,
       });
     } else if (project.workspaces.length > 0) {
       projectRows = partitionSidebarGroupRows({
@@ -1217,6 +1236,7 @@ function buildProjectModeBody(args: {
         order: manualSort ? { kind: "workspaces", viewKey: project.viewKey } : null,
         listTestID: `sidebar-workspace-list-${project.viewKey}`,
         moreTestID: `sidebar-project-show-more-${project.viewKey}`,
+        isNestedChild,
       });
     } else if (createTarget) {
       body = [{ kind: "create", target: createTarget }];
@@ -1273,10 +1293,11 @@ function buildProjectModeBody(args: {
 function buildStatusGroupSection(args: {
   group: StatusGroup;
   input: ProjectionInput;
+  isNestedChild: IsNestedChild;
   reuse: ProjectionReuseIndex;
   makeRowFromEntry: (sectionKey: string, entry: SidebarWorkspaceEntry) => SidebarRowPlacement;
 }): SidebarSection {
-  const { group, input, reuse, makeRowFromEntry } = args;
+  const { group, input, isNestedChild, reuse, makeRowFromEntry } = args;
   const sectionKey = `status:${group.bucket}`;
   const collapsed = input.collapsedWorkspaceGroupKeys.has(group.bucket);
   const groupExpanded = input.expanded.has(group.bucket);
@@ -1290,6 +1311,7 @@ function buildStatusGroupSection(args: {
     listTestID: `sidebar-status-group-rows-${group.bucket}`,
     moreTestID: `sidebar-status-group-show-more-${group.bucket}`,
     leadingListTestID: `sidebar-status-group-rows-${group.bucket}`,
+    isNestedChild,
   });
 
   return reuseSection(reuse, {
@@ -1318,10 +1340,11 @@ function buildStatusGroupSection(args: {
 function buildFlatUngroupedSection(args: {
   rows: SidebarWorkspaceEntry[];
   input: ProjectionInput;
+  isNestedChild: IsNestedChild;
   reuse: ProjectionReuseIndex;
   makeRowFromEntry: (sectionKey: string, entry: SidebarWorkspaceEntry) => SidebarRowPlacement;
 }): SidebarSection {
-  const { rows, input, reuse, makeRowFromEntry } = args;
+  const { rows, input, isNestedChild, reuse, makeRowFromEntry } = args;
   const sectionKey = `flat:${UNGROUPED_GROUP_KEY}`;
   const groupExpanded = input.expanded.has(UNGROUPED_GROUP_KEY);
   // Headerless group ignores any stale fold entry for "all".
@@ -1334,6 +1357,7 @@ function buildFlatUngroupedSection(args: {
     order: null,
     listTestID: `sidebar-status-group-rows-${UNGROUPED_GROUP_KEY}`,
     moreTestID: `sidebar-status-group-show-more-${UNGROUPED_GROUP_KEY}`,
+    isNestedChild,
   });
 
   return reuseSection(reuse, {
