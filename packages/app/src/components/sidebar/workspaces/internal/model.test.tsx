@@ -13,9 +13,11 @@ import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
 import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
 import { useSidebarOrderStore } from "@/stores/sidebar-order-store";
+import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { useSidebarViewStore } from "@/stores/sidebar-view-store";
 import { seedSessionWorkspaces } from "@/test/seed-session";
 import type { HostProfile } from "@/types/host-connection";
+import { useSidebarWorkspaceNesting } from "@/components/sidebar/sidebar-workspace-nesting-context";
 import {
   SidebarModelProvider,
   useIsSidebarRowSelected,
@@ -1494,5 +1496,75 @@ describe("sidebar model provider (Phase 2 demand and isolation)", () => {
     expect(badges).toEqual({ first: null, ninth: null, tenth: null });
     expect(visualRenders).toBe(0);
     expect(renders).toEqual({ first: 1, ninth: 1, tenth: 0 });
+  });
+
+  // Nesting reads parent links from the same entries that carry status, so a child going from
+  // running to done (which happens constantly) must not reorder rows or renumber shortcuts.
+  it("nests a child under its parent and keeps rows and shortcuts through the child's status updates", () => {
+    const parentKey = `${SERVER_ID}:ws-1`;
+    const seedNested = (status: WorkspaceDescriptor["status"], parentWorkspaceId?: string) =>
+      seedSessionWorkspaces(
+        SERVER_ID,
+        new Map([
+          [
+            "ws-1",
+            makeWorkspace({ id: "ws-1", projectId: "prj-1", projectDisplayName: "Project 1" }),
+          ],
+          [
+            "ws-2",
+            makeWorkspace({
+              id: "ws-2",
+              projectId: "prj-2",
+              projectDisplayName: "Project 2",
+              status,
+              parentWorkspaceId,
+            }),
+          ],
+        ]),
+      );
+    // A block body: the persisted store's setter returns a promise, which `act` would wait on.
+    const toggleCollapsed = () => {
+      useSidebarCollapsedSectionsStore.getState().toggleParentWorkspaceCollapsed(parentKey);
+    };
+    act(() => {
+      seedTwoProjects();
+      seedNested("done", "ws-1");
+    });
+
+    const { result } = renderHook(
+      () => ({
+        shortcut: useSidebarModel(),
+        visual: useSidebarVisualSnapshot(),
+        parent: useSidebarWorkspaceNesting(parentKey),
+      }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <SidebarModelProvider active>{children}</SidebarModelProvider>
+        ),
+      },
+    );
+    const drawnRows = () => collectVisibleKeys(result.current.visual.projection.sections, null);
+
+    expect(drawnRows()).toEqual([parentKey, `${SERVER_ID}:ws-2`]);
+    expect(result.current.parent?.childCount).toBe(1);
+    const expanded = result.current;
+    act(() => seedNested("running", "ws-1"));
+    expect(result.current.shortcut).toBe(expanded.shortcut);
+    expect(result.current.visual.projection.workspaceNesting).toBe(
+      expanded.visual.projection.workspaceNesting,
+    );
+
+    act(toggleCollapsed);
+    expect(drawnRows()).toEqual([parentKey]);
+    expect(result.current.parent?.collapsedChildStatus).toBe("running");
+    const collapsed = result.current;
+    act(() => seedNested("failed", "ws-1"));
+    expect(result.current.parent?.collapsedChildStatus).toBe("failed");
+    expect(result.current.shortcut).toBe(collapsed.shortcut);
+    act(toggleCollapsed);
+
+    act(() => seedNested("failed"));
+    expect(drawnRows()).toEqual([parentKey, `${SERVER_ID}:ws-2`]);
+    expect(result.current.parent).toBeNull();
   });
 });
