@@ -1436,6 +1436,10 @@ export const ru: TranslationResources = {
     heartbeatCount_few: "Периодических сигналов: {{count}}",
     heartbeatCount_many: "Периодических сигналов: {{count}}",
     heartbeatCount_other: "Периодических сигналов: {{count}}",
+    nestedChildren: {
+      expand: "Показать дочерние рабочие пространства ({{count}})",
+      collapse: "Скрыть дочерние рабочие пространства ({{count}})",
+    },
     statusBucket: {
       needsInput: "Ожидает ввода",
       failed: "Ошибка",
