@@ -4,6 +4,7 @@ import type {
   SidebarRowVisibility,
 } from "@/components/sidebar/sidebar-group-visibility";
 import type { SidebarItemKind } from "@/components/sidebar/sidebar-metrics";
+import type { SidebarWorkspaceNesting } from "@/components/sidebar/sidebar-workspace-nesting";
 import type { SidebarSort } from "@/components/sidebar/sidebar-sort";
 import type { StatusBucket } from "@/hooks/sidebar-status-view-model";
 import type { PinnedSidebarKeys } from "@/hooks/use-sidebar-pins";
@@ -122,6 +123,11 @@ export interface SidebarProjection {
   sections: readonly SidebarSection[];
   shortcuts: SidebarShortcutModel;
   scrollTestID: string;
+  /**
+   * Each nested row's place under its parent workspace, keyed by `workspaceKey`. Rows absent
+   * from the map are drawn at the top level with no children.
+   */
+  workspaceNesting: ReadonlyMap<string, SidebarWorkspaceNesting>;
 }
 
 export interface HostSidebarCapabilities {
@@ -145,6 +151,8 @@ export interface SidebarProjectionInput {
   workspacesCollapsed: boolean;
   collapsedProjectKeys: ReadonlySet<string>;
   collapsedWorkspaceGroupKeys: ReadonlySet<string>;
+  /** Parent workspaces whose nested children are folded away. */
+  collapsedParentWorkspaceKeys?: ReadonlySet<string>;
   t: TFunction;
 }
 

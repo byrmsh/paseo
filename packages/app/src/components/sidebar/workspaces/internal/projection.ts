@@ -6,6 +6,11 @@ import {
   type SidebarGroupVisibilityPolicy,
 } from "@/components/sidebar/sidebar-group-visibility";
 import { resolveUngroupedSortForHosts } from "@/components/sidebar/sidebar-sort";
+import {
+  areNestingMapsEqual,
+  nestWorkspaceLists,
+  type SidebarWorkspaceNesting,
+} from "@/components/sidebar/sidebar-workspace-nesting";
 import { buildStatusGroups, type StatusGroup } from "@/hooks/sidebar-status-view-model";
 import { sortUngroupedWorkspaces } from "@/hooks/sidebar-ungrouped-view-model";
 import { splitPinnedSidebarGroups, type PinnedSidebarGroups } from "@/hooks/use-sidebar-pins";
@@ -63,6 +68,9 @@ const STATUS_GROUP_VISIBILITY_POLICY: SidebarGroupVisibilityPolicy<SidebarWorksp
 const EMPTY_BLOCKS: readonly Block[] = [];
 const EMPTY_SECTIONS: readonly SidebarSection[] = [];
 const EMPTY_ROWS: readonly SidebarRowPlacement[] = [];
+const NO_COLLAPSED_PARENTS: ReadonlySet<string> = new Set();
+
+type WorkspaceNesting = ReadonlyMap<string, SidebarWorkspaceNesting>;
 
 interface ProjectionReuseIndex {
   sections: Map<string, SidebarSection>;
@@ -451,6 +459,72 @@ function buildDynamicGrouping(input: SidebarProjectionInput): DynamicGroupingRes
   }
 }
 
+interface NestedGrouping {
+  pinnedGroups: PinnedSidebarGroups;
+  dynamic: DynamicGroupingResult;
+  nesting: WorkspaceNesting;
+}
+
+/**
+ * Draws each child workspace directly under the workspace whose agent created it. Nesting runs
+ * after grouping and sorting, so a child follows its parent into the parent's project or status
+ * group, and siblings keep the mode's order. Pinned and No project rows are never nested. With
+ * nothing to nest, the groups come back as the objects that went in.
+ */
+function nestSidebarGroups(
+  input: SidebarProjectionInput,
+  pinnedGroups: PinnedSidebarGroups,
+  dynamic: DynamicGroupingResult,
+): NestedGrouping {
+  const nest = <T extends { workspaceKey: string }>(lists: readonly (readonly T[])[]) =>
+    nestWorkspaceLists({
+      lists,
+      entriesByKey: input.workspaceEntriesByKey,
+      collapsedParentKeys: input.collapsedParentWorkspaceKeys ?? NO_COLLAPSED_PARENTS,
+    });
+  switch (input.groupMode) {
+    case "project": {
+      const projects = pinnedGroups.unpinnedProjects;
+      const nested = nest(projects.map((project) => project.workspaces));
+      if (nested.nesting.size === 0) return { pinnedGroups, dynamic, nesting: nested.nesting };
+      const unpinnedProjects = projects.flatMap((project, index) => {
+        const workspaces = nested.lists[index] ?? [];
+        // A project whose every workspace moved under a parent elsewhere has nothing left to show.
+        // One that had no workspaces to begin with keeps its header and new-workspace row.
+        if (workspaces.length === 0 && project.workspaces.length > 0) return [];
+        return [
+          areArraysShallowEqual(workspaces, project.workspaces)
+            ? project
+            : { ...project, workspaces },
+        ];
+      });
+      return {
+        pinnedGroups: { ...pinnedGroups, unpinnedProjects },
+        dynamic,
+        nesting: nested.nesting,
+      };
+    }
+    case "status": {
+      const nested = nest(dynamic.statusGroups.map((group) => group.rows));
+      if (nested.nesting.size === 0) return { pinnedGroups, dynamic, nesting: nested.nesting };
+      const statusGroups = dynamic.statusGroups.flatMap((group, index) => {
+        const rows = nested.lists[index] ?? [];
+        return rows.length === 0 ? [] : [{ ...group, rows }];
+      });
+      return { pinnedGroups, dynamic: { ...dynamic, statusGroups }, nesting: nested.nesting };
+    }
+    case "none": {
+      const nested = nest([dynamic.ungroupedRows]);
+      if (nested.nesting.size === 0) return { pinnedGroups, dynamic, nesting: nested.nesting };
+      return {
+        pinnedGroups,
+        dynamic: { ...dynamic, ungroupedRows: nested.lists[0] ?? [] },
+        nesting: nested.nesting,
+      };
+    }
+  }
+}
+
 function computeShortcutModel(
   input: SidebarProjectionInput,
   pinnedGroups: PinnedSidebarGroups,
@@ -509,13 +583,16 @@ export function buildSidebarShortcutsProjection(
 ): {
   shortcuts: SidebarShortcutModel;
 } {
-  const pinnedGroups = splitPinnedSidebarGroups({
-    projects: input.projects,
-    unownedWorkspaces: input.unownedWorkspaces,
-    keys: input.pinnedKeys,
-    pinnedWorkspaceOrder: input.pinnedWorkspaceOrder,
-  });
-  const dynamic = buildDynamicGrouping(input);
+  const { pinnedGroups, dynamic } = nestSidebarGroups(
+    input,
+    splitPinnedSidebarGroups({
+      projects: input.projects,
+      unownedWorkspaces: input.unownedWorkspaces,
+      keys: input.pinnedKeys,
+      pinnedWorkspaceOrder: input.pinnedWorkspaceOrder,
+    }),
+    buildDynamicGrouping(input),
+  );
   const shortcuts = reuseShortcuts(
     previousShortcuts,
     computeShortcutModel(input, pinnedGroups, dynamic),
@@ -701,13 +778,21 @@ export function buildSidebarProjection(
   previous?: SidebarProjection,
 ): SidebarProjection {
   const reuse = buildReuseIndex(previous);
-  const pinnedGroups = splitPinnedSidebarGroups({
-    projects: input.projects,
-    unownedWorkspaces: input.unownedWorkspaces,
-    keys: input.pinnedKeys,
-    pinnedWorkspaceOrder: input.pinnedWorkspaceOrder,
-  });
-  const dynamic = buildDynamicGrouping(input);
+  const nested = nestSidebarGroups(
+    input,
+    splitPinnedSidebarGroups({
+      projects: input.projects,
+      unownedWorkspaces: input.unownedWorkspaces,
+      keys: input.pinnedKeys,
+      pinnedWorkspaceOrder: input.pinnedWorkspaceOrder,
+    }),
+    buildDynamicGrouping(input),
+  );
+  const { pinnedGroups, dynamic } = nested;
+  const workspaceNesting =
+    previous && areNestingMapsEqual(previous.workspaceNesting, nested.nesting)
+      ? previous.workspaceNesting
+      : nested.nesting;
   const shortcuts = reuseShortcuts(
     previous?.shortcuts,
     computeShortcutModel(input, pinnedGroups, dynamic),
@@ -746,7 +831,8 @@ export function buildSidebarProjection(
     previous &&
     previous.sections === finalSections &&
     previous.shortcuts === shortcuts &&
-    previous.scrollTestID === scrollTestID
+    previous.scrollTestID === scrollTestID &&
+    previous.workspaceNesting === workspaceNesting
   ) {
     return previous;
   }
@@ -755,6 +841,7 @@ export function buildSidebarProjection(
     sections: finalSections,
     shortcuts,
     scrollTestID,
+    workspaceNesting,
   };
 }
 
