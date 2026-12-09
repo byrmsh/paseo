@@ -363,6 +363,24 @@ describe("buildSidebarProjection with nested workspaces", () => {
     expect(projection.workspaceNesting.size).toBe(0);
   });
 
+  it("keeps a parent's children with it at the edge of the Show more limit", () => {
+    const fillers = Array.from({ length: 6 }, (_, i) =>
+      ws(`f-${i}`, { createdAt: `2026-11-${String(20 + i).padStart(2, "0")}` }),
+    );
+    const parent = ws("parent", { createdAt: "2026-11-10" });
+    const children = [1, 2].map((n) =>
+      ws(`child-${n}`, { parent: "parent", createdAt: `2026-11-0${n}` }),
+    );
+    const tail = ws("tail", { createdAt: "2026-10-01" });
+    const all = [...fillers, parent, ...children, tail];
+    const projection = buildSidebarProjection(input("project", [project("project", all)], all));
+    const section = projection.sections
+      .find((s) => s.key === "section:workspaces")
+      ?.body.flatMap((block) => (block.kind === "sections" ? block.items : []))[0];
+    expect(groupsOf(projection)[0]?.[1].slice(-3)).toEqual(["parent", "child-1", "child-2"]);
+    expect(resolveSidebarGroupVisibility(section?.rows ?? null, null).more?.hiddenCount).toBe(1);
+  });
+
   it("keeps the nesting map and rows through a child's status update", () => {
     const first = buildSidebarProjection(input("project", projects, fixtures));
     const runningToDone = ws("impl-a", {
