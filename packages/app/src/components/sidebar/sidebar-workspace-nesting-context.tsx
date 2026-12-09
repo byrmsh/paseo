@@ -15,6 +15,11 @@ export function useSidebarWorkspaceNesting(workspaceKey: string): SidebarWorkspa
   return useContext(SidebarWorkspaceNestingContext).get(workspaceKey) ?? null;
 }
 
+/** The whole nesting map, for code that lays out several rows at once. */
+export function useSidebarWorkspaceNestingMap(): ReadonlyMap<string, SidebarWorkspaceNesting> {
+  return useContext(SidebarWorkspaceNestingContext);
+}
+
 /** Keeps the previous map while its contents are unchanged, so the context value stays stable. */
 export function useStableWorkspaceNesting(
   next: ReadonlyMap<string, SidebarWorkspaceNesting>,

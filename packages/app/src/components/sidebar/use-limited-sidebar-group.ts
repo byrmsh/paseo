@@ -6,6 +6,7 @@ import {
   type SidebarGroupVisibilityPolicy,
 } from "./sidebar-group-visibility";
 import type { ActiveWorkspaceSelection } from "@/stores/last-workspace-selection";
+import type { SidebarWorkspaceNesting } from "./sidebar-workspace-nesting";
 
 const PINNED_POLICY = { kind: "pinned" } as const;
 
@@ -20,6 +21,8 @@ interface LimitedSidebarGroupInput<T> {
   /** The container is folded to its header; only the open workspace's row stays. */
   collapsed: boolean;
   policy?: SidebarGroupVisibilityPolicy<T>;
+  /** Keeps nested child rows with their parent; see `SidebarGroupVisibilityInput.nesting`. */
+  nesting?: ReadonlyMap<string, SidebarWorkspaceNesting>;
 }
 
 export function useLimitedSidebarGroup<T extends SidebarGroupItem>({
@@ -28,9 +31,10 @@ export function useLimitedSidebarGroup<T extends SidebarGroupItem>({
   expanded,
   collapsed,
   policy = PINNED_POLICY,
+  nesting,
 }: LimitedSidebarGroupInput<T>): SidebarGroupVisibility<T> {
   return useMemo(
-    () => selectSidebarGroupVisibility({ items, expanded, collapsed, policy, selection }),
-    [collapsed, expanded, items, policy, selection],
+    () => selectSidebarGroupVisibility({ items, expanded, collapsed, policy, selection, nesting }),
+    [collapsed, expanded, items, nesting, policy, selection],
   );
 }
