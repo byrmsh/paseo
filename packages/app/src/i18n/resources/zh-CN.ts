@@ -1310,6 +1310,10 @@ export const zhCN: TranslationResources = {
     statusGroupAccessibility: "{{label}} 分组",
     heartbeatCount_one: "{{count}} 个心跳",
     heartbeatCount_other: "{{count}} 个心跳",
+    nestedChildren: {
+      expand: "显示子工作区 ({{count}})",
+      collapse: "隐藏子工作区 ({{count}})",
+    },
     statusBucket: {
       needsInput: "需要输入",
       failed: "失败",

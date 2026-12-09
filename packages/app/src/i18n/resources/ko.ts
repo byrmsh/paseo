@@ -1325,6 +1325,10 @@ export const ko: TranslationResources = {
     statusGroupAccessibility: "{{label}} 그룹",
     heartbeatCount_one: "하트비트 {{count}}개",
     heartbeatCount_other: "하트비트 {{count}}개",
+    nestedChildren: {
+      expand: "하위 워크스페이스 표시 ({{count}})",
+      collapse: "하위 워크스페이스 숨기기 ({{count}})",
+    },
     statusBucket: {
       needsInput: "입력 필요",
       failed: "실패",

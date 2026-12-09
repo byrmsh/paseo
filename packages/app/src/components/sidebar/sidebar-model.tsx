@@ -29,7 +29,17 @@ import {
   buildSidebarShortcutModel,
   buildSidebarStructuralProjection,
   buildSidebarWorkspaceGroups,
+  nestSidebarRows,
 } from "./sidebar-projection";
+import {
+  reuseNestingLinks,
+  withCollapsedChildStatus,
+  type NestingLink,
+} from "./sidebar-workspace-nesting";
+import {
+  SidebarWorkspaceNestingContext,
+  useStableWorkspaceNesting,
+} from "./sidebar-workspace-nesting-context";
 import type { SidebarProjectIconTarget } from "@/utils/sidebar-project-row-model";
 import { filterWorkspacesByLabels, type SidebarWorkspaceGroup } from "./sidebar-labels";
 import { filterWorkspacesByProjects, resolveActiveProjectFilters } from "./sidebar-project-filter";
@@ -181,6 +191,9 @@ export function SidebarModelProvider({
   const collapsedWorkspaceGroupKeys = useSidebarCollapsedSectionsStore(
     (state) => state.collapsedWorkspaceGroupKeys,
   );
+  const collapsedParentWorkspaceKeys = useSidebarCollapsedSectionsStore(
+    (state) => state.collapsedParentWorkspaceKeys,
+  );
   const pinnedCollapsed = useSidebarCollapsedSectionsStore((state) => state.collapsedPinned);
   const workspacesCollapsed = useSidebarCollapsedSectionsStore(
     (state) => state.collapsedWorkspaces,
@@ -282,7 +295,7 @@ export function SidebarModelProvider({
   // status updates must not rebuild workspaceGroups or shortcutModel in project mode.
   const dynamicEntriesByKey =
     groupMode === "project" ? EMPTY_WORKSPACE_ENTRIES : filteredWorkspaceEntriesByKey;
-  const workspaceGroups = useMemo(
+  const groupedWorkspaces = useMemo(
     () =>
       buildSidebarWorkspaceGroups({
         groupMode,
@@ -303,11 +316,50 @@ export function SidebarModelProvider({
       workspaceSort,
     ],
   );
+  // The rows' order depends only on the parent links, so project mode's isolation from status
+  // updates holds for nested rows too. The one status nesting shows is added to its own context.
+  const nestingLinksRef = useRef<ReadonlyMap<string, NestingLink>>(new Map());
+  const nestingLinks = useMemo(() => {
+    nestingLinksRef.current = reuseNestingLinks(
+      nestingLinksRef.current,
+      filteredWorkspaceEntriesByKey,
+    );
+    return nestingLinksRef.current;
+  }, [filteredWorkspaceEntriesByKey]);
+  const nestedRows = useMemo(
+    () =>
+      nestSidebarRows({
+        groupMode,
+        pinnedGroups: structuralProjection.pinnedGroups,
+        workspaceGroups: groupedWorkspaces,
+        entriesByKey: nestingLinks,
+        collapsedParentWorkspaceKeys,
+      }),
+    [
+      collapsedParentWorkspaceKeys,
+      groupMode,
+      groupedWorkspaces,
+      nestingLinks,
+      structuralProjection.pinnedGroups,
+    ],
+  );
+  const { pinnedGroups, workspaceGroups } = nestedRows;
+  const workspaceNesting = useStableWorkspaceNesting(
+    useMemo(
+      () =>
+        withCollapsedChildStatus({
+          nesting: nestedRows.workspaceNesting,
+          hiddenChildKeys: nestedRows.hiddenChildKeys,
+          entriesByKey: filteredWorkspaceEntriesByKey,
+        }),
+      [filteredWorkspaceEntriesByKey, nestedRows],
+    ),
+  );
   const shortcutModel = useMemo(
     () =>
       buildSidebarShortcutModel({
         groupMode,
-        pinnedGroups: structuralProjection.pinnedGroups,
+        pinnedGroups,
         workspaceGroups,
         pinnedCollapsed,
         workspacesCollapsed,
@@ -319,7 +371,7 @@ export function SidebarModelProvider({
       collapsedWorkspaceGroupKeys,
       groupMode,
       pinnedCollapsed,
-      structuralProjection.pinnedGroups,
+      pinnedGroups,
       workspaceGroups,
       workspacesCollapsed,
     ],
@@ -353,7 +405,7 @@ export function SidebarModelProvider({
       groupMode,
       workspaceGroups,
       projectIconTargets: structuralProjection.projectIconTargets,
-      pinnedGroups: structuralProjection.pinnedGroups,
+      pinnedGroups,
       collapsedProjectKeys,
       toggleProjectCollapsed,
       shortcutModel,
@@ -365,9 +417,10 @@ export function SidebarModelProvider({
       filteredProjects,
       groupMode,
       list,
+      pinnedGroups,
       resolvedProjectFilters,
       shortcutModel,
-      structuralProjection,
+      structuralProjection.projectIconTargets,
       toggleProjectCollapsed,
       workspaceGroups,
     ],
@@ -383,7 +436,9 @@ export function SidebarModelProvider({
     <SidebarModelContext.Provider value={value}>
       <SidebarDisplayModelContext.Provider value={displayValue}>
         <SidebarListModelContext.Provider value={listValue}>
-          {children}
+          <SidebarWorkspaceNestingContext.Provider value={workspaceNesting}>
+            {children}
+          </SidebarWorkspaceNestingContext.Provider>
         </SidebarListModelContext.Provider>
       </SidebarDisplayModelContext.Provider>
     </SidebarModelContext.Provider>

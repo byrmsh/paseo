@@ -1,14 +1,23 @@
 import { memo, useMemo, useCallback, useState, type ReactNode } from "react";
-import { Text, View, type PointerEvent, type ViewStyle } from "react-native";
+import {
+  Text,
+  View,
+  type GestureResponderEvent,
+  type PointerEvent,
+  type ViewStyle,
+} from "react-native";
+import { PressHighlight } from "@/components/ui/press-highlight";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import Check from "lucide-react-native/icons/check";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
 import CircleAlert from "lucide-react-native/icons/circle-alert";
 import Folder from "lucide-react-native/icons/folder";
 import FolderGit2 from "lucide-react-native/icons/folder-git-2";
 import Monitor from "lucide-react-native/icons/monitor";
 import { archivedMarkStyles, archivedRowRecedes } from "@/components/archived-mark";
-import { bySizing } from "@/components/ui/control-geometry";
+import { bySizing, mapLayout } from "@/components/ui/control-geometry";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { ProjectStatusIndicator } from "@/components/sidebar/project-leading-visual";
 import {
@@ -54,6 +63,9 @@ import {
   SidebarWorkspaceArchiveButton,
 } from "@/components/sidebar/sidebar-workspace-menu";
 import { useWorkspaceLabelDefinitions } from "@/workspace-labels";
+import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
+import { useSidebarWorkspaceNesting } from "@/components/sidebar/sidebar-workspace-nesting-context";
+import type { SidebarWorkspaceNesting } from "@/components/sidebar/sidebar-workspace-nesting";
 
 const needsInputColorMapping = (theme: Theme) => ({
   color: theme.colors.surface0,
@@ -247,8 +259,10 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
     );
   }
 
+  const nesting = useSidebarWorkspaceNesting(workspace.workspaceKey);
+
   return (
-    <View style={styles.workspaceRowContent}>
+    <View {...nestedRowContainerProps(nesting, workspace.workspaceKey)}>
       <View style={styles.workspaceRowMain}>
         <View style={leadingStyle}>{leadingVisual}</View>
         <View style={styles.workspaceContentColumn}>
@@ -264,6 +278,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
                 {workspaceLabel}
               </Text>
             )}
+            {renderNestedChildrenToggle(nesting, workspace.workspaceKey, isSelectionMode)}
             <WorkspaceTitleTrailing
               workspaceKey={workspace.workspaceKey}
               waitingOn={workspace.waitingOn}
@@ -293,6 +308,84 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
     </View>
   );
 });
+
+function nestedRowContainerProps(
+  nesting: SidebarWorkspaceNesting | null,
+  workspaceKey: string,
+): { style: ViewStyle; testID?: string } {
+  if (nesting?.depth !== 1) return { style: styles.workspaceRowContent };
+  return {
+    style: styles.nestedWorkspaceRowContent,
+    testID: `sidebar-workspace-nested-${workspaceKey}`,
+  };
+}
+
+function renderNestedChildrenToggle(
+  nesting: SidebarWorkspaceNesting | null,
+  workspaceKey: string,
+  isSelectionMode: boolean,
+): ReactNode {
+  if (!nesting || nesting.childCount === 0 || isSelectionMode) return null;
+  return <NestedChildrenToggle workspaceKey={workspaceKey} nesting={nesting} />;
+}
+
+const EXPANDED_STATE = { expanded: true };
+const COLLAPSED_STATE = { expanded: false };
+
+/**
+ * The fold control on a workspace that has child workspaces nested under it: a chevron and the
+ * number of children. Folded, it also shows the most urgent status among the hidden children, so
+ * a child that needs input or failed is not lost behind the fold.
+ */
+function NestedChildrenToggle({
+  workspaceKey,
+  nesting,
+}: {
+  workspaceKey: string;
+  nesting: SidebarWorkspaceNesting;
+}) {
+  const { t } = useTranslation();
+  const toggle = useSidebarCollapsedSectionsStore((state) => state.toggleParentWorkspaceCollapsed);
+  const handlePress = useCallback(
+    (event: GestureResponderEvent) => {
+      // The row itself opens the workspace; the fold must not.
+      event.stopPropagation();
+      event.preventDefault?.();
+      toggle(workspaceKey);
+    },
+    [toggle, workspaceKey],
+  );
+  const Chevron = nesting.collapsed ? ChevronRight : ChevronDown;
+  const hiddenStatus =
+    nesting.collapsed && nesting.collapsedChildStatus && nesting.collapsedChildStatus !== "done"
+      ? nesting.collapsedChildStatus
+      : null;
+  const hiddenStatusStyle = hiddenStatus ? getStatusDotColorStyle(hiddenStatus) : null;
+  const label = t(
+    nesting.collapsed ? "sidebar.nestedChildren.expand" : "sidebar.nestedChildren.collapse",
+    { count: nesting.childCount },
+  );
+  return (
+    <PressHighlight
+      onPress={handlePress}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={nesting.collapsed ? COLLAPSED_STATE : EXPANDED_STATE}
+      testID={`sidebar-workspace-children-toggle-${workspaceKey}`}
+      style={styles.nestedToggle}
+    >
+      <DensityIcon icon={Chevron} size="sm" color="foregroundMuted" />
+      <Text style={styles.nestedToggleCount}>{nesting.childCount}</Text>
+      {hiddenStatusStyle ? (
+        <View
+          style={[styles.nestedToggleStatusDot, hiddenStatusStyle]}
+          testID={`sidebar-workspace-children-status-${workspaceKey}-${hiddenStatus}`}
+        />
+      ) : null}
+    </PressHighlight>
+  );
+}
 
 /** How the row's state weighs its title, leading visual and meta line. */
 function useRowTextStyles({
@@ -751,6 +844,32 @@ const TITLE_LINE_HEIGHT = SIDEBAR_ROW_TITLE_LINE;
 const styles = StyleSheet.create((theme) => ({
   workspaceRowContent: {
     position: "relative",
+  },
+  // A child workspace starts where its parent's title starts: one leading-visual slot plus the
+  // gap after it, so the indent reads as "under that row" at every density.
+  nestedWorkspaceRowContent: {
+    position: "relative",
+    marginLeft: mapLayout(densityIconBox("md"), (box) => box + theme.spacing[2]),
+  },
+  nestedToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    height: TITLE_LINE_HEIGHT,
+    paddingHorizontal: 2,
+    borderRadius: theme.borderRadius.sm,
+    flexShrink: 0,
+  },
+  nestedToggleCount: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    lineHeight: TITLE_LINE_HEIGHT,
+    fontVariant: ["tabular-nums"],
+  },
+  nestedToggleStatusDot: {
+    width: STATUS_INDICATOR_FILLED_DOT_SIZE,
+    height: STATUS_INDICATOR_FILLED_DOT_SIZE,
+    borderRadius: theme.borderRadius.full,
   },
   workspaceRowMain: {
     flexDirection: "row",

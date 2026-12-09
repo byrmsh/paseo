@@ -1331,6 +1331,10 @@ export const ja: TranslationResources = {
     statusGroupAccessibility: "{{label}} グループ",
     heartbeatCount_one: "ハートビート {{count}} 件",
     heartbeatCount_other: "ハートビート {{count}} 件",
+    nestedChildren: {
+      expand: "子ワークスペースを表示 ({{count}})",
+      collapse: "子ワークスペースを隠す ({{count}})",
+    },
     statusBucket: {
       needsInput: "入力待ち",
       failed: "失敗",
