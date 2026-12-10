@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { BrowserAutomationBrowserIdSchema } from "@getpaseo/protocol/browser-automation/rpc-schemas";
+import {
+  BrowserAutomationBrowserIdSchema,
+  BrowserAutomationRoutingSchema,
+} from "@getpaseo/protocol/browser-automation/rpc-schemas";
 import type { BrowserToolsBroker, BrowserToolsExecuteInput } from "./broker.js";
 import type { BrowserHostTarget, BrowserToolsResponsePayload } from "./errors.js";
 import type { BuiltInToolName } from "../agent/tools/tool-metadata.js";
@@ -116,14 +119,17 @@ export function registerBrowserTools(options: RegisterBrowserToolsOptions): void
           .max(128)
           .optional()
           .describe("Destination ID from browser_list_hosts."),
+        routing: BrowserAutomationRoutingSchema.optional().describe(
+          'Network routing for the tab: "host" browses through the daemon host\'s network, "local" through the app machine\'s own network. Omit for the default. Ignored by effect when the daemon runs locally (always local).',
+        ),
       },
     },
-    async ({ url, browserHostId }) =>
+    async ({ url, browserHostId, routing }) =>
       executeWorkspaceBrowserTool(options, {
         ...(browserHostId ? { browserHostId } : {}),
         command: {
           command: "new_tab",
-          args: url ? { url } : {},
+          args: { ...(url ? { url } : {}), ...(routing ? { routing } : {}) },
         },
       }),
   );
@@ -583,6 +589,27 @@ export function registerBrowserTools(options: RegisterBrowserToolsOptions): void
   );
 
   options.registerTool(
+    "browser_set_routing",
+    {
+      title: "Set browser tab routing",
+      description:
+        'Change the network routing of an existing Paseo browser tab: "host" browses through the daemon host\'s network, "local" through the app machine\'s own network. The tab reloads its current URL under the new routing. Use browserId from browser_new_tab or browser_list_tabs.',
+      inputSchema: {
+        browserId: BrowserAutomationBrowserIdSchema,
+        routing: BrowserAutomationRoutingSchema,
+      },
+    },
+    async ({ browserId, routing }) =>
+      executeWorkspaceBrowserTool(options, {
+        browserId,
+        command: {
+          command: "set_routing",
+          args: { browserId, routing },
+        },
+      }),
+  );
+
+  options.registerTool(
     "browser_close_tab",
     {
       title: "Close browser tab",
@@ -803,7 +830,7 @@ function summarizeBrowserSuccess(
     }
     const tabLines = payload.result.tabs.map((tab) => {
       const active = tab.isActive ? " active" : "";
-      return `- browserId=${tab.browserId}${active} title=${JSON.stringify(tab.title || "Untitled")} url=${tab.url} host=${JSON.stringify(tab.browserHost.label)}`;
+      return `- browserId=${tab.browserId}${active} title=${JSON.stringify(tab.title || "Untitled")} url=${tab.url} host=${JSON.stringify(tab.browserHost.label)}${tab.routing ? ` routing=${tab.routing}` : ""}`;
     });
     return withDialogs(
       [
@@ -815,7 +842,7 @@ function summarizeBrowserSuccess(
 
   if (payload.result.command === "new_tab") {
     return withDialogs(
-      `Created browser tab browserId=${payload.result.browserId} url=${payload.result.url} on ${payload.result.browserHost.label}. Use this browserId for tab-scoped browser tools.`,
+      `Created browser tab browserId=${payload.result.browserId} url=${payload.result.url} on ${payload.result.browserHost.label}${payload.result.routing ? ` routing=${payload.result.routing}` : ""}. Use this browserId for tab-scoped browser tools.`,
     );
   }
 
@@ -952,6 +979,10 @@ function summarizeBrowserControlSuccess(
 
   if (result.command === "resize") {
     return `Resized browser viewport to ${result.width}x${result.height}.`;
+  }
+
+  if (result.command === "set_routing") {
+    return `Set browser tab ${result.browserId} routing to ${result.routing}.`;
   }
 
   if (result.command === "close_tab") {

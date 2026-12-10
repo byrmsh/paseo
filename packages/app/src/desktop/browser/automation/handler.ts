@@ -16,11 +16,13 @@ import {
   prepareHostBrowserPartition as prepareHostBrowserPartitionDefault,
   readHostBrowserRouting as readHostBrowserRoutingDefault,
 } from "@/desktop/browser/proxy";
+import { getBrowserProfilePartition } from "@/desktop/browser/profiles";
 import { installBrowserFocusGuardBridge } from "./focus-guard";
 import {
   createFixedBrowserViewport,
   createWorkspaceBrowser,
   getBrowserRecord,
+  resolveBrowserRoutingMode,
   useBrowserStore,
   waitForBrowserHydration,
 } from "@/desktop/browser/store";
@@ -187,6 +189,27 @@ async function handleBrowserAutomationRequest(params: {
     return;
   }
 
+  if (request.command.command === "set_routing") {
+    try {
+      client.sendBrowserAutomationExecuteResponse({
+        type: "browser.automation.execute.response",
+        payload: await setBrowserRoutingForRequest({
+          request,
+          serverId,
+          ensureResidentBrowserWebview,
+          readHostBrowserRouting,
+          prepareHostBrowserPartition,
+        }),
+      });
+    } catch (error) {
+      client.sendBrowserAutomationExecuteResponse({
+        type: "browser.automation.execute.response",
+        payload: normalizeThrownBridgeError(request.requestId, error),
+      });
+    }
+    return;
+  }
+
   if (request.command.command === "close_tab") {
     try {
       client.sendBrowserAutomationExecuteResponse({
@@ -279,10 +302,117 @@ async function forwardAutomationRequest(params: {
       serverId: normalizedServerId,
       uploadRoot,
     });
-    return normalizeBridgePayload(request.requestId, payload);
+    return annotateTabRouting(
+      normalizeBridgePayload(request.requestId, payload),
+      readHostBrowserRouting(normalizedServerId).kind === "remote",
+    );
   } catch (error) {
     return normalizeThrownBridgeError(request.requestId, error);
   }
+}
+
+function annotateTabRouting(
+  payload: BrowserAutomationResponsePayload,
+  isRemoteHost: boolean,
+): BrowserAutomationResponsePayload {
+  if (!payload.ok || payload.result.command !== "list_tabs") {
+    return payload;
+  }
+  return {
+    ...payload,
+    result: {
+      ...payload.result,
+      tabs: payload.result.tabs.map((tab) => ({
+        ...tab,
+        routing: resolveBrowserRoutingMode(getBrowserRecord(tab.browserId), isRemoteHost),
+      })),
+    },
+  };
+}
+
+async function setBrowserRoutingForRequest(params: {
+  request: BrowserAutomationExecuteRequest;
+  serverId?: string;
+  ensureResidentBrowserWebview: typeof ensureResidentBrowserWebviewDefault;
+  readHostBrowserRouting: typeof readHostBrowserRoutingDefault;
+  prepareHostBrowserPartition: typeof prepareHostBrowserPartitionDefault;
+}): Promise<BrowserAutomationResponsePayload> {
+  const {
+    request,
+    serverId,
+    ensureResidentBrowserWebview,
+    readHostBrowserRouting,
+    prepareHostBrowserPartition,
+  } = params;
+  const command = request.command as Extract<
+    BrowserAutomationExecuteRequest["command"],
+    { command: "set_routing" }
+  >;
+  const { browserId, routing } = command.args;
+  const normalizedServerId = serverId?.trim();
+  const workspaceId = request.workspaceId?.trim();
+  if (!normalizedServerId || !workspaceId) {
+    return browserAutomationFailure({
+      requestId: request.requestId,
+      code: "browser_denied",
+      message: "Cannot change browser routing without a workspace context.",
+    });
+  }
+  const record = getBrowserRecord(browserId);
+  if (
+    !record ||
+    !findWorkspaceBrowserTab({ serverId: normalizedServerId, workspaceId, browserId })
+  ) {
+    return browserAutomationFailure({
+      requestId: request.requestId,
+      code: "browser_tab_not_found",
+      message: `No browser tab found for ID: ${browserId}`,
+    });
+  }
+
+  const isRemoteHost = readHostBrowserRouting(normalizedServerId).kind === "remote";
+  const current = resolveBrowserRoutingMode(record, isRemoteHost);
+  // A local daemon has no host proxy: its tabs always browse locally. Report that truthfully.
+  const effective = isRemoteHost ? routing : "local";
+  const ok = (): BrowserAutomationResponsePayload => ({
+    requestId: request.requestId,
+    ok: true,
+    result: { command: "set_routing", browserId, routing: effective },
+  });
+  if (current === effective) {
+    if (isRemoteHost && record.routingMode !== effective) {
+      useBrowserStore.getState().setBrowserRoutingMode(browserId, effective);
+    }
+    return ok();
+  }
+
+  let partition: string;
+  if (effective === "host") {
+    const prepared = await prepareHostBrowserPartition(normalizedServerId);
+    if (!prepared.ok) {
+      return browserAutomationFailure({
+        requestId: request.requestId,
+        code: "browser_unsupported",
+        message: prepared.message,
+      });
+    }
+    partition = prepared.partition;
+  } else {
+    partition = getBrowserProfilePartition(record.profileSlug);
+  }
+
+  // A webview's partition is fixed at creation, so swap in a fresh one on the new partition at
+  // the tab's current URL. A mounted pane picks it up through the same partition-change path
+  // the toolbar toggle uses; a background tab keeps it as its resident webview.
+  ensureResidentBrowserWebview({
+    browserId,
+    serverId: normalizedServerId,
+    workspaceId,
+    url: record.url,
+    partition,
+  });
+  useBrowserStore.getState().setBrowserRoutingMode(browserId, effective);
+  return ok();
 }
 
 function resizeBrowserTabForRequest(params: {
@@ -468,9 +598,12 @@ async function openBrowserTabForRequest(params: {
   }
 
   const hostRouting = readHostBrowserRouting(serverId);
+  const requestedRouting = command.args.routing;
   let targetPartition: string | undefined;
   let routingMode: "host" | "local" | undefined;
-  if (hostRouting.kind === "remote") {
+  if (hostRouting.kind === "remote" && requestedRouting === "local") {
+    routingMode = "local";
+  } else if (hostRouting.kind === "remote") {
     const prepared = await prepareHostBrowserPartition(serverId);
     if (!prepared.ok) {
       return browserAutomationFailure({
@@ -534,7 +667,13 @@ async function openBrowserTabForRequest(params: {
   return {
     requestId: request.requestId,
     ok: true,
-    result: { command: "new_tab", browserId, workspaceId, url: normalizedUrl },
+    result: {
+      command: "new_tab",
+      browserId,
+      workspaceId,
+      url: normalizedUrl,
+      routing: routingMode ?? "local",
+    },
   };
 }
 
