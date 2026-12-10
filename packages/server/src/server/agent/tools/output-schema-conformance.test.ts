@@ -239,6 +239,7 @@ const BROWSER_COMMAND_RESULTS = {
   scroll: { command: "scroll", browserId: BROWSER_ID, ref: "@e1", deltaX: 0, deltaY: 120 },
   resize: { command: "resize", browserId: BROWSER_ID, width: 1024, height: 768 },
   close_tab: { command: "close_tab", browserId: BROWSER_ID },
+  set_routing: { command: "set_routing", browserId: BROWSER_ID, routing: "local" },
 } satisfies {
   [C in BrowserAutomationCommandName]: Extract<BrowserAutomationResult, { command: C }>;
 };
@@ -716,6 +717,7 @@ const TOOL_INPUTS: Record<string, Record<string, unknown>> = {
   browser_evaluate: { browserId: BROWSER_ID, function: "() => 'ok'" },
   browser_scroll: { browserId: BROWSER_ID, ref: "@e1", deltaX: 0, deltaY: 120 },
   browser_resize: { browserId: BROWSER_ID, width: 1024, height: 768 },
+  browser_set_routing: { browserId: BROWSER_ID, routing: "local" },
   browser_close_tab: { browserId: BROWSER_ID },
   list_hosts: {},
   create_workspace: { isolation: "local", path: REPO_CWD, title: "New WS" },
