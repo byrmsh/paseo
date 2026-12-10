@@ -1548,6 +1548,14 @@ describe("executeAutomationCommand", () => {
       message: "browser_resize is handled by the app runtime.",
     },
     {
+      command: { command: "list_profiles", args: {} },
+      message: "browser_list_profiles is handled by the app runtime.",
+    },
+    {
+      command: { command: "set_profile", args: { browserId: BROWSER_A, profile: "work" } },
+      message: "browser_set_profile is handled by the app runtime.",
+    },
+    {
       command: { command: "set_routing", args: { browserId: BROWSER_A, routing: "local" } },
       message: "browser_set_routing is handled by the app runtime.",
     },

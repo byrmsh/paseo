@@ -44,9 +44,12 @@ export const BROWSER_AUTOMATION_COMMAND_NAMES = [
   "resize",
   "close_tab",
   "set_routing",
+  "list_profiles",
+  "set_profile",
 ] as const;
 
 export const BrowserAutomationRoutingSchema = z.enum(["host", "local"]);
+export const BrowserAutomationProfileSlugSchema = z.string().min(1).max(64);
 
 export const BrowserAutomationCommandNameSchema = z.enum(BROWSER_AUTOMATION_COMMAND_NAMES);
 
@@ -83,6 +86,7 @@ export const BrowserAutomationNewTabCommandSchema = z.object({
     .object({
       url: BrowserAutomationHttpUrlSchema.optional(),
       routing: BrowserAutomationRoutingSchema.optional(),
+      profile: BrowserAutomationProfileSlugSchema.optional(),
     })
     .strict()
     .default({}),
@@ -242,6 +246,18 @@ export const BrowserAutomationSetRoutingCommandSchema = z.object({
   }),
 });
 
+export const BrowserAutomationListProfilesCommandSchema = z.object({
+  command: z.literal("list_profiles"),
+  args: z.object({}).strict().default({}),
+});
+
+export const BrowserAutomationSetProfileCommandSchema = z.object({
+  command: z.literal("set_profile"),
+  args: BrowserAutomationTabTargetSchema.extend({
+    profile: BrowserAutomationProfileSlugSchema,
+  }),
+});
+
 export const BrowserAutomationCommandSchema = z.discriminatedUnion("command", [
   BrowserAutomationListTabsCommandSchema,
   BrowserAutomationNewTabCommandSchema,
@@ -266,6 +282,8 @@ export const BrowserAutomationCommandSchema = z.discriminatedUnion("command", [
   BrowserAutomationResizeCommandSchema,
   BrowserAutomationCloseTabCommandSchema,
   BrowserAutomationSetRoutingCommandSchema,
+  BrowserAutomationListProfilesCommandSchema,
+  BrowserAutomationSetProfileCommandSchema,
 ]);
 
 export const BrowserAutomationTabInfoSchema = z.object({
@@ -278,6 +296,7 @@ export const BrowserAutomationTabInfoSchema = z.object({
   canGoBack: z.boolean().optional(),
   canGoForward: z.boolean().optional(),
   routing: BrowserAutomationRoutingSchema.optional(),
+  profile: BrowserAutomationProfileSlugSchema.optional(),
 });
 
 export const BrowserAutomationListTabsResultSchema = z.object({
@@ -291,6 +310,7 @@ export const BrowserAutomationNewTabResultSchema = z.object({
   workspaceId: z.string().min(1),
   url: z.string().min(1),
   routing: BrowserAutomationRoutingSchema.optional(),
+  profile: BrowserAutomationProfileSlugSchema.optional(),
 });
 
 export const BrowserAutomationSnapshotStatsSchema = z.object({
@@ -473,6 +493,24 @@ export const BrowserAutomationSetRoutingResultSchema = z.object({
   routing: BrowserAutomationRoutingSchema,
 });
 
+export const BrowserAutomationProfileInfoSchema = z.object({
+  slug: BrowserAutomationProfileSlugSchema,
+  name: z.string(),
+  isDefault: z.boolean(),
+});
+
+export const BrowserAutomationListProfilesResultSchema = z.object({
+  command: z.literal("list_profiles"),
+  profiles: z.array(BrowserAutomationProfileInfoSchema),
+});
+
+export const BrowserAutomationSetProfileResultSchema = z.object({
+  command: z.literal("set_profile"),
+  browserId: BrowserAutomationBrowserIdSchema,
+  profile: BrowserAutomationProfileSlugSchema,
+  routing: BrowserAutomationRoutingSchema.optional(),
+});
+
 export const BrowserAutomationResultSchema = z.discriminatedUnion("command", [
   BrowserAutomationListTabsResultSchema,
   BrowserAutomationNewTabResultSchema,
@@ -497,6 +535,8 @@ export const BrowserAutomationResultSchema = z.discriminatedUnion("command", [
   BrowserAutomationResizeResultSchema,
   BrowserAutomationCloseTabResultSchema,
   BrowserAutomationSetRoutingResultSchema,
+  BrowserAutomationListProfilesResultSchema,
+  BrowserAutomationSetProfileResultSchema,
 ]);
 
 export const BrowserAutomationErrorSchema = z.object({
