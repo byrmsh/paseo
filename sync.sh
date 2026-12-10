@@ -21,6 +21,8 @@ if [ ! -d "$CLONE/.git" ]; then
   git -C "$CLONE" remote add origin https://github.com/getpaseo/paseo.git
 fi
 cd "$CLONE"
+# Fetch anonymously over HTTPS; push over SSH with arch's byrmsh key, which needs no prompt.
+git remote set-url --push byrmsh "${PASEO_FORK_PUSH_URL:-git@github.com:byrmsh/paseo.git}"
 git rebase --abort >/dev/null 2>&1 || true
 git merge --abort >/dev/null 2>&1 || true
 git fetch -q --prune origin main
