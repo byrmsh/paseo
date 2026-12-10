@@ -211,6 +211,17 @@ const commandParseCases = [
     },
   },
   {
+    name: "set_routing",
+    command: {
+      command: "set_routing",
+      args: { browserId: BROWSER_ID, routing: "local" },
+    },
+    expected: {
+      command: "set_routing",
+      args: { browserId: BROWSER_ID, routing: "local" },
+    },
+  },
+  {
     name: "close_tab",
     command: {
       command: "close_tab",
@@ -443,6 +454,11 @@ const resultParseCases = [
     },
   },
   {
+    name: "set_routing",
+    result: { command: "set_routing", browserId: BROWSER_ID, routing: "host" },
+    expected: { command: "set_routing", browserId: BROWSER_ID, routing: "host" },
+  },
+  {
     name: "close_tab",
     result: {
       command: "close_tab",
@@ -484,6 +500,37 @@ describe("browser automation execute RPC schemas", () => {
       command: "new_tab",
       args: { url: "https://example.com" },
     });
+  });
+
+  test("new tab accepts an optional routing and rejects unknown values", () => {
+    const base = {
+      type: "browser.automation.execute.request",
+      requestId: "req-new-tab",
+      workspaceId: "workspace-1",
+    };
+    expect(
+      BrowserAutomationExecuteRequestSchema.parse({
+        ...base,
+        command: { command: "new_tab", args: { routing: "local" } },
+      }).command,
+    ).toEqual({ command: "new_tab", args: { routing: "local" } });
+    expect(
+      BrowserAutomationExecuteRequestSchema.safeParse({
+        ...base,
+        command: { command: "new_tab", args: { routing: "proxy" } },
+      }).success,
+    ).toBe(false);
+  });
+
+  test("set_routing requires a routing value", () => {
+    expect(
+      BrowserAutomationExecuteRequestSchema.safeParse({
+        type: "browser.automation.execute.request",
+        requestId: "req-routing",
+        workspaceId: "workspace-1",
+        command: { command: "set_routing", args: { browserId: BROWSER_ID } },
+      }).success,
+    ).toBe(false);
   });
 
   test("tab commands require a browser id from browser_new_tab or browser_list_tabs", () => {
