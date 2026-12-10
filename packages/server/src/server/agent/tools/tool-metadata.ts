@@ -51,6 +51,8 @@ export const BUILTIN_TOOL_METADATA = {
   browser_evaluate: { group: "browser", scope: "agent", permission: "workspace.write" },
   browser_scroll: { group: "browser", scope: "agent", permission: "workspace.write" },
   browser_resize: { group: "browser", scope: "agent", permission: "workspace.write" },
+  browser_list_profiles: { group: "browser", scope: "agent", permission: "workspace.read" },
+  browser_set_profile: { group: "browser", scope: "agent", permission: "workspace.write" },
   browser_set_routing: { group: "browser", scope: "agent", permission: "workspace.write" },
   browser_close_tab: { group: "browser", scope: "agent", permission: "workspace.write" },
 

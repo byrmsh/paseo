@@ -141,6 +141,7 @@ class BrowserAutomationHandlerHarness {
       host?: DesktopHostBridge | null;
       readHostBrowserRouting?: BrowserAutomationHandlerOptions["readHostBrowserRouting"] | null;
       prepareHostBrowserPartition?: BrowserAutomationHandlerOptions["prepareHostBrowserPartition"];
+      listBrowserProfiles?: BrowserAutomationHandlerOptions["listBrowserProfiles"];
       registrationWaitTimeoutMs?: number;
       registrationPollIntervalMs?: number;
     } = {},
@@ -158,6 +159,12 @@ class BrowserAutomationHandlerHarness {
       ...(input.prepareHostBrowserPartition
         ? { prepareHostBrowserPartition: input.prepareHostBrowserPartition }
         : {}),
+      listBrowserProfiles:
+        input.listBrowserProfiles ??
+        (async () => [
+          { slug: "work", name: "Work" },
+          { slug: "test-user", name: "Test User" },
+        ]),
       ...(input.registrationWaitTimeoutMs !== undefined
         ? { registrationWaitTimeoutMs: input.registrationWaitTimeoutMs }
         : {}),
@@ -209,9 +216,23 @@ const REMOTE_ROUTING = {
 } as const;
 const HOST_PARTITION = "persist:paseo-browser-host-0123456789abcdef";
 
+function browserSetProfileRequest(
+  browserId: string,
+  profile: string,
+): BrowserAutomationExecuteRequest {
+  return {
+    type: "browser.automation.execute.request",
+    requestId: "req-set-profile",
+    agentId: "agent-1",
+    workspaceId: "wks_workspace_a",
+    command: { command: "set_profile", args: { browserId, profile } },
+  };
+}
+
 function browserNewTabRequest(input?: {
   url?: string;
   routing?: "host" | "local";
+  profile?: string;
 }): BrowserAutomationExecuteRequest {
   return {
     type: "browser.automation.execute.request",
@@ -223,6 +244,7 @@ function browserNewTabRequest(input?: {
       args: {
         url: input?.url ?? "https://example.com",
         ...(input?.routing ? { routing: input.routing } : {}),
+        ...(input?.profile ? { profile: input.profile } : {}),
       },
     },
   };
@@ -939,6 +961,141 @@ describe("mountBrowserAutomationHandler", () => {
     expect(
       Object.fromEntries(payload.result.tabs.map((tab) => [tab.browserId, tab.routing])),
     ).toEqual({ [local.browserId]: "local", [host.browserId]: "host" });
+    expect(payload.result.tabs.every((tab) => tab.profile === "default")).toBe(true);
+  });
+
+  test("browser_list_profiles lists the default profile first, then the catalog", async () => {
+    const browser = new BrowserAutomationHandlerHarness();
+    browser.mount({ serverId: "server-1" });
+
+    browser.receive({
+      type: "browser.automation.execute.request",
+      requestId: "req-profiles",
+      workspaceId: "wks_workspace_a",
+      command: { command: "list_profiles", args: {} },
+    });
+    await flushAsyncWork();
+
+    const payload = browser.client.payloadAt(0);
+    if (!payload.ok || payload.result.command !== "list_profiles") throw new Error("expected");
+    expect(payload.result.profiles.map((p) => [p.slug, p.isDefault])).toEqual([
+      ["default", true],
+      ["work", false],
+      ["test-user", false],
+    ]);
+  });
+
+  test("browser_new_tab with a named profile uses its partition and reports it", async () => {
+    const browser = new BrowserAutomationHandlerHarness();
+    browser.mount({ serverId: "server-1" });
+
+    browser.receive(browserNewTabRequest({ profile: "work" }));
+    await flushAsyncWork();
+
+    const result = newTabResultFrom(browser.client.payloadAt(0));
+    expect(result.profile).toBe("work");
+    expect(useBrowserStore.getState().browsersById[result.browserId]?.profileSlug).toBe("work");
+    expect(browser.resident.ensuredWebviews.at(-1)?.partition).toBe("persist:paseo-profile-work");
+  });
+
+  test("browser_new_tab with an unknown profile fails listing available slugs", async () => {
+    const browser = new BrowserAutomationHandlerHarness();
+    browser.mount({ serverId: "server-1" });
+
+    browser.receive(browserNewTabRequest({ profile: "nope" }));
+    await flushAsyncWork();
+
+    expect(browser.client.payloadAt(0)).toMatchObject({
+      ok: false,
+      error: {
+        code: "browser_unsupported",
+        message: expect.stringContaining("default, work, test-user"),
+      },
+    });
+    expect(Object.keys(useBrowserStore.getState().browsersById)).toEqual([]);
+  });
+
+  test("remote browser_new_tab with a named profile prepares that profile's host partition", async () => {
+    const browser = new BrowserAutomationHandlerHarness();
+    const prepare = vi.fn(async () => ({
+      ok: true as const,
+      partition: "persist:host-work",
+      isRemoteHost: true,
+    }));
+    browser.mount({
+      serverId: "remote-1",
+      readHostBrowserRouting: () => REMOTE_ROUTING,
+      prepareHostBrowserPartition: prepare,
+    });
+
+    browser.receive(browserNewTabRequest({ profile: "work" }));
+    await flushAsyncWork();
+
+    const result = newTabResultFrom(browser.client.payloadAt(0));
+    expect(result).toMatchObject({ routing: "host", profile: "work" });
+    expect(prepare).toHaveBeenCalledWith("remote-1", { profileSlug: "work" });
+    expect(browser.resident.ensuredWebviews.at(-1)?.partition).toBe("persist:host-work");
+  });
+
+  test("browser_set_profile swaps the partition under the tab's current routing and URL", async () => {
+    const browser = new BrowserAutomationHandlerHarness();
+    const prepare = vi.fn(async (_serverId: string, options?: { profileSlug?: string }) => ({
+      ok: true as const,
+      partition: `persist:host-${options?.profileSlug ?? "default"}`,
+      isRemoteHost: true,
+    }));
+    browser.mount({
+      serverId: "remote-1",
+      readHostBrowserRouting: () => REMOTE_ROUTING,
+      prepareHostBrowserPartition: prepare,
+    });
+    browser.receive(browserNewTabRequest());
+    await flushAsyncWork();
+    const { browserId } = newTabResultFrom(browser.client.payloadAt(0));
+    useBrowserStore.getState().updateBrowser(browserId, { url: "https://example.com/deep" });
+
+    browser.receive(browserSetProfileRequest(browserId, "work"));
+    await flushAsyncWork();
+
+    expect(browser.client.payloadAt(1)).toEqual({
+      requestId: "req-set-profile",
+      ok: true,
+      result: { command: "set_profile", browserId, profile: "work", routing: "host" },
+    });
+    expect(useBrowserStore.getState().browsersById[browserId]?.profileSlug).toBe("work");
+    expect(browser.resident.ensuredWebviews.at(-1)).toMatchObject({
+      url: "https://example.com/deep",
+      partition: "persist:host-work",
+    });
+
+    browser.receive(browserSetRoutingRequest(browserId, "local"));
+    await flushAsyncWork();
+    expect(browser.resident.ensuredWebviews.at(-1)?.partition).toBe("persist:paseo-profile-work");
+
+    browser.receive(browserSetProfileRequest(browserId, "default"));
+    await flushAsyncWork();
+    expect(browser.resident.ensuredWebviews.at(-1)?.partition).toBe("persist:paseo-browser");
+  });
+
+  test("browser_set_profile rejects unknown profiles and no-ops on the current one", async () => {
+    const browser = new BrowserAutomationHandlerHarness();
+    browser.mount({ serverId: "server-1" });
+    browser.receive(browserNewTabRequest());
+    await flushAsyncWork();
+    const { browserId } = newTabResultFrom(browser.client.payloadAt(0));
+    const ensuredBefore = browser.resident.ensuredWebviews.length;
+
+    browser.receive(browserSetProfileRequest(browserId, "nope"));
+    await flushAsyncWork();
+    expect(browser.client.payloadAt(1)).toMatchObject({
+      ok: false,
+      error: { code: "browser_unsupported", message: expect.stringContaining("work") },
+    });
+
+    browser.receive(browserSetProfileRequest(browserId, "default"));
+    await flushAsyncWork();
+    expect(browser.client.payloadAt(2)).toMatchObject({ ok: true });
+    expect(browser.resident.ensuredWebviews).toHaveLength(ensuredBefore);
   });
 
   test("browser_resize fails closed when workspaceId is omitted", async () => {

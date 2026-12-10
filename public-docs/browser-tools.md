@@ -35,6 +35,10 @@ With one host that can open tabs, omit `browserHostId`. With several, pass an ID
 
 When the daemon runs on another machine, a tab's traffic goes through the daemon host's network by default (`routing: "host"`). Pass `routing: "local"` to `browser_new_tab`, or call `browser_set_routing`, to browse through the app machine's own network instead. This is the same switch as the toggle in the tab's toolbar. A new tab does not inherit routing from other tabs; omit `routing` for the default. With a local daemon every tab is always `local`. Changing routing needs an up-to-date Paseo app.
 
+### Profiles
+
+Each tab uses a browser profile, a separate cookie and session store. Call `browser_list_profiles` to see the slugs, then pass one as `profile` to `browser_new_tab` or `browser_set_profile`. Omit it for the default profile. An unknown slug fails with the list of available slugs. Agents cannot create profiles; the user creates them in Settings. Profiles combine with routing: a tab on a remote daemon keeps its own cookie store for each profile under both host and local routing. `browser_list_tabs` shows each tab's `profile`. Profiles need an up-to-date Paseo app.
+
 ## Reading the page
 
 | Tool                 | Arguments                              | Purpose                                                                               |

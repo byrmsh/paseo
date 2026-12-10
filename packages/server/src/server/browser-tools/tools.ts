@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   BrowserAutomationBrowserIdSchema,
+  BrowserAutomationProfileSlugSchema,
   BrowserAutomationRoutingSchema,
 } from "@getpaseo/protocol/browser-automation/rpc-schemas";
 import type { BrowserToolsBroker, BrowserToolsExecuteInput } from "./broker.js";
@@ -122,14 +123,21 @@ export function registerBrowserTools(options: RegisterBrowserToolsOptions): void
         routing: BrowserAutomationRoutingSchema.optional().describe(
           'Network routing for the tab: "host" browses through the daemon host\'s network, "local" through the app machine\'s own network. Omit for the default. Ignored by effect when the daemon runs locally (always local).',
         ),
+        profile: BrowserAutomationProfileSlugSchema.optional().describe(
+          "Browser profile slug (separate cookies and sessions) from browser_list_profiles. Omit for the default profile. Profiles are created by the user in Settings.",
+        ),
       },
     },
-    async ({ url, browserHostId, routing }) =>
+    async ({ url, browserHostId, routing, profile }) =>
       executeWorkspaceBrowserTool(options, {
         ...(browserHostId ? { browserHostId } : {}),
         command: {
           command: "new_tab",
-          args: { ...(url ? { url } : {}), ...(routing ? { routing } : {}) },
+          args: {
+            ...(url ? { url } : {}),
+            ...(routing ? { routing } : {}),
+            ...(profile ? { profile } : {}),
+          },
         },
       }),
   );
@@ -589,6 +597,46 @@ export function registerBrowserTools(options: RegisterBrowserToolsOptions): void
   );
 
   options.registerTool(
+    "browser_list_profiles",
+    {
+      title: "List browser profiles",
+      description:
+        "List the browser profiles (separate cookie and session stores) available on a browser host. Use a slug as the profile of browser_new_tab or browser_set_profile. Choose a browserHostId when multiple browser hosts are connected.",
+      inputSchema: {
+        browserHostId: z
+          .string()
+          .min(1)
+          .max(128)
+          .optional()
+          .describe("Destination ID from browser_list_hosts."),
+      },
+    },
+    async ({ browserHostId }) =>
+      executeWorkspaceBrowserTool(options, {
+        ...(browserHostId ? { browserHostId } : {}),
+        command: { command: "list_profiles", args: {} },
+      }),
+  );
+
+  options.registerTool(
+    "browser_set_profile",
+    {
+      title: "Set browser tab profile",
+      description:
+        "Switch an existing Paseo browser tab to another browser profile (separate cookies and sessions). The tab reloads its current URL under the new profile and loses its back/forward history. Use browserId from browser_new_tab or browser_list_tabs and a slug from browser_list_profiles.",
+      inputSchema: {
+        browserId: BrowserAutomationBrowserIdSchema,
+        profile: BrowserAutomationProfileSlugSchema,
+      },
+    },
+    async ({ browserId, profile }) =>
+      executeWorkspaceBrowserTool(options, {
+        browserId,
+        command: { command: "set_profile", args: { browserId, profile } },
+      }),
+  );
+
+  options.registerTool(
     "browser_set_routing",
     {
       title: "Set browser tab routing",
@@ -830,7 +878,7 @@ function summarizeBrowserSuccess(
     }
     const tabLines = payload.result.tabs.map((tab) => {
       const active = tab.isActive ? " active" : "";
-      return `- browserId=${tab.browserId}${active} title=${JSON.stringify(tab.title || "Untitled")} url=${tab.url} host=${JSON.stringify(tab.browserHost.label)}${tab.routing ? ` routing=${tab.routing}` : ""}`;
+      return `- browserId=${tab.browserId}${active} title=${JSON.stringify(tab.title || "Untitled")} url=${tab.url} host=${JSON.stringify(tab.browserHost.label)}${tab.routing ? ` routing=${tab.routing}` : ""}${tab.profile ? ` profile=${tab.profile}` : ""}`;
     });
     return withDialogs(
       [
@@ -842,7 +890,7 @@ function summarizeBrowserSuccess(
 
   if (payload.result.command === "new_tab") {
     return withDialogs(
-      `Created browser tab browserId=${payload.result.browserId} url=${payload.result.url} on ${payload.result.browserHost.label}${payload.result.routing ? ` routing=${payload.result.routing}` : ""}. Use this browserId for tab-scoped browser tools.`,
+      `Created browser tab browserId=${payload.result.browserId} url=${payload.result.url} on ${payload.result.browserHost.label}${payload.result.routing ? ` routing=${payload.result.routing}` : ""}${payload.result.profile ? ` profile=${payload.result.profile}` : ""}. Use this browserId for tab-scoped browser tools.`,
     );
   }
 
@@ -979,6 +1027,20 @@ function summarizeBrowserControlSuccess(
 
   if (result.command === "resize") {
     return `Resized browser viewport to ${result.width}x${result.height}.`;
+  }
+
+  if (result.command === "list_profiles") {
+    return [
+      `Found ${result.profiles.length} browser profile${result.profiles.length === 1 ? "" : "s"}. Use a slug as profile.`,
+      ...result.profiles.map(
+        (profile) =>
+          `- slug=${profile.slug} name=${JSON.stringify(profile.name)}${profile.isDefault ? " default" : ""}`,
+      ),
+    ].join("\n");
+  }
+
+  if (result.command === "set_profile") {
+    return `Set browser tab ${result.browserId} profile to ${result.profile}${result.routing ? ` (routing=${result.routing})` : ""}.`;
   }
 
   if (result.command === "set_routing") {

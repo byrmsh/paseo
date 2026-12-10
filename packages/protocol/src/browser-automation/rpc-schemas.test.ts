@@ -222,6 +222,16 @@ const commandParseCases = [
     },
   },
   {
+    name: "set_profile",
+    command: { command: "set_profile", args: { browserId: BROWSER_ID, profile: "work" } },
+    expected: { command: "set_profile", args: { browserId: BROWSER_ID, profile: "work" } },
+  },
+  {
+    name: "list_profiles",
+    command: { command: "list_profiles", args: {} },
+    expected: { command: "list_profiles", args: {} },
+  },
+  {
     name: "close_tab",
     command: {
       command: "close_tab",
@@ -457,6 +467,22 @@ const resultParseCases = [
     name: "set_routing",
     result: { command: "set_routing", browserId: BROWSER_ID, routing: "host" },
     expected: { command: "set_routing", browserId: BROWSER_ID, routing: "host" },
+  },
+  {
+    name: "set_profile",
+    result: { command: "set_profile", browserId: BROWSER_ID, profile: "work", routing: "host" },
+    expected: { command: "set_profile", browserId: BROWSER_ID, profile: "work", routing: "host" },
+  },
+  {
+    name: "list_profiles",
+    result: {
+      command: "list_profiles",
+      profiles: [{ slug: "default", name: "Default", isDefault: true }],
+    },
+    expected: {
+      command: "list_profiles",
+      profiles: [{ slug: "default", name: "Default", isDefault: true }],
+    },
   },
   {
     name: "close_tab",
