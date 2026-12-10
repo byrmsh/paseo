@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the Paseo daemon from the latest byrmsh/paseo fork build
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/Projects/paseo-fork-tools/arch/daemon-update.sh
+# A build takes several minutes and npm ci is memory hungry.
+TimeoutStartSec=1h

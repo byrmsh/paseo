@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily upstream sync of the Paseo fork
+
+[Timer]
+OnCalendar=*-*-* 05:00:00
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

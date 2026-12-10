@@ -1,0 +1,7 @@
+[Unit]
+Description=Sync the Paseo fork (byrmsh/paseo) with upstream
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/Projects/paseo-fork-tools/arch/sync-service.sh
