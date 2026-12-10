@@ -172,6 +172,20 @@ export class BrowserToolsBroker {
       return unsupported;
     }
 
+    // Hosts that predate routing reject the unknown `routing` arg on new_tab; they advertise
+    // set_routing exactly when they understand it.
+    if (
+      command.command === "new_tab" &&
+      command.args.routing !== undefined &&
+      !host.value.supportedCommands.has("set_routing")
+    ) {
+      return browserToolsFailure({
+        requestId,
+        code: "browser_unsupported",
+        message: `The routing option of browser_new_tab is not supported by the ${describeBrowserHost(host.value)}. Update the Paseo app, or omit routing.`,
+      });
+    }
+
     return this.sendRequest({
       host: host.value,
       request: request.data,

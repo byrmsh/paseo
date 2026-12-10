@@ -639,7 +639,7 @@ Speaks text to the user via daemon-managed TTS and blocks until playback complet
 
 ## Browser tools {#browser-tools}
 
-All 23 `browser_*` tools are `agent`-scoped, bound to the calling agent's workspace, and opt-in via `daemon.tools.groups.browser: true`.
+All 24 `browser_*` tools are `agent`-scoped, bound to the calling agent's workspace, and opt-in via `daemon.tools.groups.browser: true`.
 
 - **`browserId`** identifies an open tab (returned by `browser_new_tab` or `browser_list_tabs`) and is required by every tab-scoped tool.
 - **`ref`** identifies an element (`@eN`, for example `@e3`) from the latest `browser_snapshot` of the same tab. Refs expire when the page changes.
@@ -665,18 +665,32 @@ Lists connected Paseo browser hosts by name and `browserHostId`, including hosts
 :::entry[`browser_list_tabs` — List workspace browser tabs {#browser_list_tabs}]
 **Scope**: `agent` · **Group**: `browser` · **Permission**: `workspace.read`
 
-Lists open browser tabs belonging to the calling agent's workspace across connected browser hosts, returning each tab's `browserId` and host. Takes no parameters.
+Lists open browser tabs belonging to the calling agent's workspace across connected browser hosts, returning each tab's `browserId`, host, and `routing`. Takes no parameters.
 :::
 
 :::entry[`browser_new_tab` — Open a background browser tab {#browser_new_tab}]
 **Scope**: `agent` · **Group**: `browser` · **Permission**: `workspace.write`
 
-Opens a background tab in the agent's workspace and returns its `browserId` and host.
+Opens a background tab in the agent's workspace and returns its `browserId`, host, and `routing`.
 
-| Parameter       | Type     | Required | Description                                                                                |
-| --------------- | -------- | -------- | ------------------------------------------------------------------------------------------ |
-| `url`           | `string` | No       | `http://` or `https://` URL (scheme-less hosts default to `http://`).                      |
-| `browserHostId` | `string` | No       | Destination host ID from `browser_list_hosts`. Required when multiple hosts can open tabs. |
+| Parameter       | Type     | Required | Description                                                                                      |
+| --------------- | -------- | -------- | ------------------------------------------------------------------------------------------------ |
+| `url`           | `string` | No       | `http://` or `https://` URL (scheme-less hosts default to `http://`).                            |
+| `browserHostId` | `string` | No       | Destination host ID from `browser_list_hosts`. Required when multiple hosts can open tabs.       |
+| `routing`       | `string` | No       | `host` browses through the daemon host's network, `local` through the app machine's own network. |
+
+When the daemon runs on another machine, a tab's traffic goes through the daemon host's network by default (`routing: "host"`). Pass `routing: "local"`, or call `browser_set_routing`, to browse through the app machine's own network instead. This is the same switch as the toggle in the tab's toolbar. A new tab does not inherit routing from other tabs; omit `routing` for the default. With a local daemon every tab is always `local`. Changing routing needs an up-to-date Paseo app.
+:::
+
+:::entry[`browser_set_routing` — Switch a tab between host and local routing {#browser_set_routing}]
+**Scope**: `agent` · **Group**: `browser` · **Permission**: `workspace.write`
+
+Switches an open tab between host and local routing. The tab reloads its current URL under the new routing.
+
+| Parameter   | Type     | Required | Description        |
+| ----------- | -------- | -------- | ------------------ |
+| `browserId` | `string` | Yes      | Tab ID.            |
+| `routing`   | `string` | Yes      | `host` or `local`. |
 
 :::
 

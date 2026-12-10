@@ -66,7 +66,7 @@ The primary inspection tool is `browser_snapshot`, which returns the page as an 
 
 Interactive elements carry refs such as `@e2` and `@e3`. The agent passes those refs to `browser_click`, `browser_fill`, and other interaction tools. Refs belong to the latest snapshot of that tab and expire when the page changes, so a stale ref returns an error instead of acting on the wrong element.
 
-For visual details that the accessibility tree does not capture, agents use `browser_screenshot`. For runtime diagnostics, `browser_logs` returns console messages and network timing. All 23 `browser_*` tools, parameters, and error codes are documented in the [MCP browser tools reference](/docs/reference/mcp#browser-tools).
+For visual details that the accessibility tree does not capture, agents use `browser_screenshot`. For runtime diagnostics, `browser_logs` returns console messages and network timing. All 24 `browser_*` tools, parameters, and error codes are documented in the [MCP browser tools reference](/docs/reference/mcp#browser-tools).
 
 ## Security boundaries
 
