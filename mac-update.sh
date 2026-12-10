@@ -38,7 +38,7 @@ if [ "$(cat "$built/Contents/Resources/fork-commit" 2>/dev/null)" != "$want" ]; 
 fi
 
 # Don't pull the app out from under someone using the Mac: swap only after 20 idle minutes.
-idle=$(( $(ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print $NF; exit}') / 1000000000 ))
+idle=$(( $(ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {v=$NF} END {print v+0}') / 1000000000 ))
 if pgrep -xq Paseo && [ "$idle" -lt 1200 ] && [ "${1:-}" != "--force" ]; then
   log "built ${want:0:9}; Paseo is running and the Mac was used ${idle}s ago, install deferred"
   exit 0
