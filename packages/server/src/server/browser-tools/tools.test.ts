@@ -456,6 +456,20 @@ const routedToolCases = [
     content: [{ type: "text", text: "Resized browser viewport to 1024x768." }],
   },
   {
+    name: "set_profile",
+    toolName: "browser_set_profile",
+    input: { browserId: BROWSER_ID, profile: "work" },
+    command: { command: "set_profile", args: { browserId: BROWSER_ID, profile: "work" } },
+    payload: {
+      requestId: "req-set-profile",
+      ok: true,
+      result: { command: "set_profile", browserId: BROWSER_ID, profile: "work", routing: "host" },
+    },
+    content: [
+      { type: "text", text: `Set browser tab ${BROWSER_ID} profile to work (routing=host).` },
+    ],
+  },
+  {
     name: "set_routing",
     toolName: "browser_set_routing",
     input: { browserId: BROWSER_ID, routing: "local" },
@@ -613,6 +627,8 @@ describe("registerBrowserTools", () => {
       "browser_evaluate",
       "browser_scroll",
       "browser_resize",
+      "browser_list_profiles",
+      "browser_set_profile",
       "browser_set_routing",
       "browser_close_tab",
     ]);
@@ -681,6 +697,52 @@ describe("registerBrowserTools", () => {
       {
         type: "text",
         text: `Created browser tab browserId=${BROWSER_ID} url=https://example.com on ${BROWSER_HOST.label} routing=local. Use this browserId for tab-scoped browser tools.`,
+      },
+    ]);
+  });
+
+  test("new tab passes the profile choice and reports it", async () => {
+    const harness = new BrowserToolHarness();
+    const payload = newTabPayload();
+    if (payload.result.command !== "new_tab") throw new Error("unexpected payload");
+    payload.result.profile = "work";
+    harness.broker.setResponse(payload);
+
+    const response = await harness.execute("browser_new_tab", { profile: "work" });
+
+    expect(harness.broker.calls.at(-1)?.command).toEqual({
+      command: "new_tab",
+      args: { profile: "work" },
+    });
+    expect(response.content).toEqual([
+      {
+        type: "text",
+        text: `Created browser tab browserId=${BROWSER_ID} url=https://example.com on ${BROWSER_HOST.label} profile=work. Use this browserId for tab-scoped browser tools.`,
+      },
+    ]);
+  });
+
+  test("list profiles sends the command and summarizes the slugs", async () => {
+    const harness = new BrowserToolHarness();
+    harness.broker.setResponse({
+      requestId: "req-list-profiles",
+      ok: true,
+      result: {
+        command: "list_profiles",
+        profiles: [
+          { slug: "default", name: "Default", isDefault: true },
+          { slug: "work", name: "Work", isDefault: false },
+        ],
+      },
+    });
+
+    const response = await harness.execute("browser_list_profiles", {});
+
+    expect(harness.broker.calls.at(-1)?.command).toEqual({ command: "list_profiles", args: {} });
+    expect(response.content).toEqual([
+      {
+        type: "text",
+        text: 'Found 2 browser profiles. Use a slug as profile.\n- slug=default name="Default" default\n- slug=work name="Work"',
       },
     ]);
   });
@@ -1145,6 +1207,7 @@ describe("registerBrowserTools", () => {
     { toolName: "browser_evaluate", input: { browserId: BROWSER_ID, function: "() => 1" } },
     { toolName: "browser_scroll", input: { browserId: BROWSER_ID, deltaX: 0, deltaY: 100 } },
     { toolName: "browser_resize", input: { browserId: BROWSER_ID, width: 800, height: 600 } },
+    { toolName: "browser_set_profile", input: { browserId: BROWSER_ID, profile: "work" } },
     { toolName: "browser_set_routing", input: { browserId: BROWSER_ID, routing: "local" } },
     { toolName: "browser_close_tab", input: { browserId: BROWSER_ID } },
   ])("$toolName returns browser_denied when workspaceId is absent", async ({ toolName, input }) => {

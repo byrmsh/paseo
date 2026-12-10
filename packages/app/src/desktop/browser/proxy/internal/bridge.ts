@@ -303,8 +303,9 @@ export type PrepareHostBrowserPartitionResult =
 
 export async function prepareHostBrowserPartition(
   serverId: string,
-  options?: { forceReconnect?: boolean },
+  options?: { forceReconnect?: boolean; profileSlug?: string },
 ): Promise<PrepareHostBrowserPartitionResult> {
+  const profileSlug = options?.profileSlug ?? DEFAULT_BROWSER_PROFILE_SLUG;
   const desktop = getDesktopHost();
   const localPartition = desktop?.browser?.profilePartition;
   if (!localPartition) {
@@ -346,6 +347,7 @@ export async function prepareHostBrowserPartition(
     const status = await ensureHostBrowserProxy({
       serverId,
       target: routing.target,
+      profileSlug,
       forceReconnect: options?.forceReconnect,
     });
     if (!status) {
@@ -355,7 +357,7 @@ export async function prepareHostBrowserPartition(
         message: "Browser proxy bridge is unavailable in this desktop build.",
       };
     }
-    const partition = status.profilePartitions[DEFAULT_BROWSER_PROFILE_SLUG];
+    const partition = status.profilePartitions[profileSlug];
     if (status.status !== "ready" || !partition) {
       return {
         ok: false,

@@ -156,7 +156,7 @@ export class BrowserToolsBroker {
 
     const command = request.data.command;
     const host =
-      command.command === "new_tab"
+      command.command === "new_tab" || command.command === "list_profiles"
         ? this.selectHostForNewTab(requestId, input.browserHostId)
         : this.selectHostForTab(command.args.browserId, requestId);
     if (!host.ok) {
@@ -174,6 +174,17 @@ export class BrowserToolsBroker {
 
     // Hosts that predate routing reject the unknown `routing` arg on new_tab; they advertise
     // set_routing exactly when they understand it.
+    if (
+      command.command === "new_tab" &&
+      command.args.profile !== undefined &&
+      !host.value.supportedCommands.has("set_profile")
+    ) {
+      return browserToolsFailure({
+        requestId,
+        code: "browser_unsupported",
+        message: `The profile option of browser_new_tab is not supported by the ${describeBrowserHost(host.value)}. Update the Paseo app, or omit profile.`,
+      });
+    }
     if (
       command.command === "new_tab" &&
       command.args.routing !== undefined &&
