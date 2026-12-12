@@ -127,6 +127,7 @@ import {
   useWorkspaceSelectionPress,
 } from "@/sidebar-selection";
 import { useLimitedSidebarGroup } from "@/components/sidebar/use-limited-sidebar-group";
+import { useSidebarWorkspaceNestingMap } from "@/components/sidebar/sidebar-workspace-nesting-context";
 import {
   SidebarWorkspaceRowFrame,
   SidebarWorkspaceRowContent,
@@ -1635,6 +1636,7 @@ function ProjectBlock({
 }) {
   const workspaceEntriesByKey = useSidebarProjectEntries(project.workspaces, entriesStore);
   const groupReveal = useSidebarGroupReveal();
+  const workspaceNesting = useSidebarWorkspaceNestingMap();
   const visibilityPolicy = useMemo(
     () => createWorkspaceVisibilityPolicy<SidebarWorkspacePlacement>(workspaceEntriesByKey),
     [workspaceEntriesByKey],
@@ -1650,6 +1652,7 @@ function ProjectBlock({
     expanded: workspacesExpanded,
     collapsed,
     policy: visibilityPolicy,
+    nesting: workspaceNesting,
   });
   const activeServerId = activeWorkspaceSelection?.serverId ?? null;
   const activeHostStatus = useHostRuntimeConnectionStatus(activeServerId ?? "");
@@ -2277,7 +2280,9 @@ function ProjectModeList({
     [activeWorkspaceSelection, selectionEnabled, unpinnedProjects, workspacesCollapsed],
   );
 
+  const workspaceNesting = useSidebarWorkspaceNestingMap();
   const visibleOrderInputRef = useRef({
+    workspaceNesting,
     workspacesCollapsed,
     workspacesPeek,
     leadingPinnedChat,
@@ -2290,6 +2295,7 @@ function ProjectModeList({
     entriesStore,
   });
   visibleOrderInputRef.current = {
+    workspaceNesting,
     workspacesCollapsed,
     workspacesPeek,
     leadingPinnedChat,
@@ -2326,6 +2332,7 @@ function ProjectModeList({
           expanded: current.expandedProjectKeys.has(project.viewKey),
           collapsed: current.collapsedProjectKeys.has(project.viewKey),
           policy,
+          nesting: current.workspaceNesting,
         });
         if (leadingItem) keys.push(leadingItem.workspaceKey);
         for (const item of visibleItems) {

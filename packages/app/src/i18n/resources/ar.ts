@@ -1322,6 +1322,10 @@ export const ar: TranslationResources = {
     heartbeatCount_few: "النبضات الدورية: {{count}}",
     heartbeatCount_many: "النبضات الدورية: {{count}}",
     heartbeatCount_other: "النبضات الدورية: {{count}}",
+    nestedChildren: {
+      expand: "إظهار مساحات العمل الفرعية ({{count}})",
+      collapse: "إخفاء مساحات العمل الفرعية ({{count}})",
+    },
     statusBucket: {
       needsInput: "تحتاج إدخالاً",
       failed: "فشل",

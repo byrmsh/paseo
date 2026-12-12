@@ -7,6 +7,7 @@ import {
   type SidebarGroupItem,
   type SidebarGroupVisibilityPolicy,
 } from "./sidebar-group-visibility";
+import type { SidebarWorkspaceNesting } from "./sidebar-workspace-nesting";
 
 interface Item extends SidebarGroupItem {
   id: number;
@@ -193,5 +194,93 @@ describe("selectCollapsedRow", () => {
     const items = rows(["running"], "host-b");
     expect(selectCollapsedRow(items, null)).toBeNull();
     expect(selectCollapsedRow(items, { serverId, workspaceId: items[0]!.workspaceId })).toBeNull();
+  });
+});
+
+describe("selectSidebarGroupVisibility with nested child workspaces", () => {
+  const PARENT: SidebarWorkspaceNesting = {
+    depth: 0,
+    childCount: 2,
+    collapsed: false,
+    collapsedChildStatus: null,
+  };
+  const CHILD: SidebarWorkspaceNesting = {
+    depth: 1,
+    childCount: 0,
+    collapsed: false,
+    collapsedChildStatus: null,
+  };
+
+  function nestingFor(
+    items: readonly Item[],
+    parentIndex: number,
+    childIndexes: readonly number[],
+  ): Map<string, SidebarWorkspaceNesting> {
+    const key = (item: Item) => `${item.serverId}:${item.workspaceId}`;
+    const nesting = new Map<string, SidebarWorkspaceNesting>();
+    nesting.set(key(items[parentIndex]!), { ...PARENT, childCount: childIndexes.length });
+    for (const index of childIndexes) nesting.set(key(items[index]!), CHILD);
+    return nesting;
+  }
+
+  it("pulls an open parent past the limit up together with its expanded children", () => {
+    const items = rows(Array(11).fill("done"));
+    const result = selectSidebarGroupVisibility({
+      items,
+      expanded: false,
+      collapsed: false,
+      policy: workspacePolicy,
+      selection: selectionFor(items[8]!),
+      nesting: nestingFor(items, 8, [9, 10]),
+    });
+
+    expect(result.leadingItem).toBe(items[8]);
+    expect(result.visibleItems).toEqual([items[9], items[10], ...items.slice(0, 7)]);
+    expect(result.hiddenCount).toBe(1);
+  });
+
+  it("pulls up the whole family when the open workspace is a child", () => {
+    const items = rows(Array(11).fill("done"));
+    const result = selectSidebarGroupVisibility({
+      items,
+      expanded: false,
+      collapsed: false,
+      policy: workspacePolicy,
+      selection: selectionFor(items[10]!),
+      nesting: nestingFor(items, 8, [9, 10]),
+    });
+
+    expect(result.leadingItem).toBe(items[8]);
+    expect(result.visibleItems.slice(0, 2)).toEqual([items[9], items[10]]);
+  });
+
+  it("keeps children that cross the limit with a parent inside it", () => {
+    const items = rows(Array(11).fill("done"));
+    const result = selectSidebarGroupVisibility({
+      items,
+      expanded: false,
+      collapsed: false,
+      policy: workspacePolicy,
+      selection: null,
+      nesting: nestingFor(items, 6, [7, 8]),
+    });
+
+    expect(result.visibleItems).toEqual(items.slice(0, 9));
+    expect(result.hiddenCount).toBe(2);
+  });
+
+  it("never shows an active child past the limit without its parent", () => {
+    const items = rows([...Array(9).fill("done"), "running", "done"]);
+    const result = selectSidebarGroupVisibility({
+      items,
+      expanded: false,
+      collapsed: false,
+      policy: workspacePolicy,
+      selection: null,
+      nesting: nestingFor(items, 8, [9]),
+    });
+
+    expect(result.visibleItems).toEqual([...items.slice(0, 7), items[8], items[9]]);
+    expect(result.hiddenCount).toBe(2);
   });
 });

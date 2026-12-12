@@ -1,14 +1,33 @@
-import { memo, useMemo, useCallback, useState, type ReactNode } from "react";
-import { Text, View, type PointerEvent, type ViewStyle } from "react-native";
+import {
+  createContext,
+  memo,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useCallback,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  Text,
+  View,
+  type GestureResponderEvent,
+  type LayoutChangeEvent,
+  type PointerEvent,
+  type ViewStyle,
+} from "react-native";
+import { PressHighlight } from "@/components/ui/press-highlight";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import Check from "lucide-react-native/icons/check";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
 import CircleAlert from "lucide-react-native/icons/circle-alert";
 import Folder from "lucide-react-native/icons/folder";
 import FolderGit2 from "lucide-react-native/icons/folder-git-2";
 import Monitor from "lucide-react-native/icons/monitor";
 import { archivedMarkStyles, archivedRowRecedes } from "@/components/archived-mark";
-import { bySizing } from "@/components/ui/control-geometry";
+import { bySizing, mapLayout } from "@/components/ui/control-geometry";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { ProjectStatusIndicator } from "@/components/sidebar/project-leading-visual";
 import {
@@ -54,6 +73,9 @@ import {
   SidebarWorkspaceArchiveButton,
 } from "@/components/sidebar/sidebar-workspace-menu";
 import { useWorkspaceLabelDefinitions } from "@/workspace-labels";
+import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
+import { useSidebarWorkspaceNesting } from "@/components/sidebar/sidebar-workspace-nesting-context";
+import type { SidebarWorkspaceNesting } from "@/components/sidebar/sidebar-workspace-nesting";
 
 const needsInputColorMapping = (theme: Theme) => ({
   color: theme.colors.surface0,
@@ -247,52 +269,171 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
     );
   }
 
+  const nesting = useSidebarWorkspaceNesting(workspace.workspaceKey);
+  // The hover actions overlay the end of the title line, where the fold toggle sits, so while
+  // they show they carry the toggle themselves and the title line's copy steps aside.
+  const [toggleInOverlay, setToggleInOverlay] = useState(false);
+
   return (
-    <View style={styles.workspaceRowContent}>
-      <View style={styles.workspaceRowMain}>
-        <View style={leadingStyle}>{leadingVisual}</View>
-        <View style={styles.workspaceContentColumn}>
-          <View style={styles.workspaceTitleRow}>
-            {titleEditor ? (
-              <View style={styles.workspaceTitleEditorSlot}>{titleEditor}</View>
-            ) : (
-              <Text
-                style={titleStyle}
-                numberOfLines={1}
-                testID={`sidebar-workspace-title-${workspace.workspaceKey}`}
+    <NestedToggleInOverlayContext.Provider value={setToggleInOverlay}>
+      <View {...nestedRowContainerProps(nesting, workspace.workspaceKey)}>
+        <View style={styles.workspaceRowMain}>
+          <View style={leadingStyle}>{leadingVisual}</View>
+          <View style={styles.workspaceContentColumn}>
+            <View style={styles.workspaceTitleRow}>
+              {titleEditor ? (
+                <View style={styles.workspaceTitleEditorSlot}>{titleEditor}</View>
+              ) : (
+                <Text
+                  style={titleStyle}
+                  numberOfLines={1}
+                  testID={`sidebar-workspace-title-${workspace.workspaceKey}`}
+                >
+                  {workspaceLabel}
+                </Text>
+              )}
+              {renderNestedChildrenToggle(
+                nesting,
+                workspace.workspaceKey,
+                isSelectionMode,
+                toggleInOverlay,
+              )}
+              <WorkspaceTitleTrailing
+                workspaceKey={workspace.workspaceKey}
+                waitingOn={workspace.waitingOn}
+                heartbeatCount={workspace.heartbeatCount}
               >
-                {workspaceLabel}
-              </Text>
-            )}
-            <WorkspaceTitleTrailing
-              workspaceKey={workspace.workspaceKey}
-              waitingOn={workspace.waitingOn}
-              heartbeatCount={workspace.heartbeatCount}
-            >
-              {children}
-            </WorkspaceTitleTrailing>
-          </View>
-          <View style={metaStyle}>
-            <WorkspaceMetaRow
-              currentBranch={workspace.currentBranch}
-              projectName={leadingProjectName}
-              hostBadge={hostBadge ?? null}
-              prHint={workspace.prHint}
-              serviceSummary={serviceSummary}
-              labels={labels}
-              workspace={workspace}
-            />
+                {children}
+              </WorkspaceTitleTrailing>
+            </View>
+            <View style={metaStyle}>
+              <WorkspaceMetaRow
+                currentBranch={workspace.currentBranch}
+                projectName={leadingProjectName}
+                hostBadge={hostBadge ?? null}
+                prHint={workspace.prHint}
+                serviceSummary={serviceSummary}
+                labels={labels}
+                workspace={workspace}
+              />
+            </View>
           </View>
         </View>
+        {!isSelectionMode && showShortcutBadge && shortcutNumber !== null ? (
+          <View style={styles.shortcutBadgeOverlay} pointerEvents="none">
+            <SidebarWorkspaceShortcutBadge number={shortcutNumber} />
+          </View>
+        ) : null}
       </View>
-      {!isSelectionMode && showShortcutBadge && shortcutNumber !== null ? (
-        <View style={styles.shortcutBadgeOverlay} pointerEvents="none">
-          <SidebarWorkspaceShortcutBadge number={shortcutNumber} />
-        </View>
-      ) : null}
-    </View>
+    </NestedToggleInOverlayContext.Provider>
   );
 });
+
+/** Lets the hover actions tell their row that they are drawing its fold toggle. */
+const NestedToggleInOverlayContext = createContext<(inOverlay: boolean) => void>(() => {});
+
+function nestedRowContainerProps(
+  nesting: SidebarWorkspaceNesting | null,
+  workspaceKey: string,
+): { style: ViewStyle; testID?: string } {
+  if (nesting?.depth !== 1) return { style: styles.workspaceRowContent };
+  return {
+    style: styles.nestedWorkspaceRowContent,
+    testID: `sidebar-workspace-nested-${workspaceKey}`,
+  };
+}
+
+function renderNestedChildrenToggle(
+  nesting: SidebarWorkspaceNesting | null,
+  workspaceKey: string,
+  isSelectionMode: boolean,
+  inOverlay: boolean,
+): ReactNode {
+  if (!nesting || nesting.childCount === 0 || isSelectionMode) return null;
+  if (inOverlay) {
+    // Keeps its width so the title does not reflow when the pointer enters the row.
+    return (
+      <View style={styles.nestedToggleStandIn} pointerEvents="none">
+        <NestedChildrenToggle workspaceKey={workspaceKey} nesting={nesting} standIn />
+      </View>
+    );
+  }
+  return <NestedChildrenToggle workspaceKey={workspaceKey} nesting={nesting} />;
+}
+
+const EXPANDED_STATE = { expanded: true };
+const COLLAPSED_STATE = { expanded: false };
+
+/**
+ * The fold control on a workspace that has child workspaces nested under it: a chevron and the
+ * number of children. Folded, it also shows the most urgent status among the hidden children, so
+ * a child that needs input or failed is not lost behind the fold.
+ */
+function NestedChildrenToggle({
+  workspaceKey,
+  nesting,
+  standIn = false,
+  onLayout,
+}: {
+  workspaceKey: string;
+  nesting: SidebarWorkspaceNesting;
+  /** The invisible copy that holds the title line's width while the overlay shows the toggle. */
+  standIn?: boolean;
+  /** Set on the overlay's copy, which measures itself so the scrim can sit behind it. */
+  onLayout?: (event: LayoutChangeEvent) => void;
+}) {
+  const { t } = useTranslation();
+  const toggle = useSidebarCollapsedSectionsStore((state) => state.toggleParentWorkspaceCollapsed);
+  const handlePress = useCallback(
+    (event: GestureResponderEvent) => {
+      // The row itself opens the workspace; the fold must not.
+      event.stopPropagation();
+      event.preventDefault?.();
+      toggle(workspaceKey);
+    },
+    [toggle, workspaceKey],
+  );
+  const Chevron = nesting.collapsed ? ChevronRight : ChevronDown;
+  const hiddenStatus =
+    nesting.collapsed && nesting.collapsedChildStatus && nesting.collapsedChildStatus !== "done"
+      ? nesting.collapsedChildStatus
+      : null;
+  const hiddenStatusStyle = hiddenStatus ? getStatusDotColorStyle(hiddenStatus) : null;
+  const label = t(
+    nesting.collapsed ? "sidebar.nestedChildren.expand" : "sidebar.nestedChildren.collapse",
+    { count: nesting.childCount },
+  );
+  return (
+    <PressHighlight
+      onPress={handlePress}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={nesting.collapsed ? COLLAPSED_STATE : EXPANDED_STATE}
+      testID={
+        standIn
+          ? `sidebar-workspace-children-toggle-stand-in-${workspaceKey}`
+          : `sidebar-workspace-children-toggle-${workspaceKey}`
+      }
+      // In the overlay it sits left of the archive button, a small gap apart.
+      style={onLayout ? styles.nestedToggleInOverlay : styles.nestedToggle}
+      onLayout={onLayout}
+    >
+      <DensityIcon icon={Chevron} size="sm" color="foregroundMuted" />
+      <Text style={styles.nestedToggleCount}>{nesting.childCount}</Text>
+      {hiddenStatusStyle ? (
+        <View
+          style={[styles.nestedToggleStatusDot, hiddenStatusStyle]}
+          testID={
+            standIn
+              ? undefined
+              : `sidebar-workspace-children-status-${workspaceKey}-${hiddenStatus}`
+          }
+        />
+      ) : null}
+    </PressHighlight>
+  );
+}
 
 /** How the row's state weighs its title, leading visual and meta line. */
 function useRowTextStyles({
@@ -695,6 +836,19 @@ export function SidebarWorkspaceTrailingActionOverlay({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const nesting = useSidebarWorkspaceNesting(workspaceKey);
+  // Only a pointer hover scrims the title's tail; touch keeps its kebab in a reserved slot that
+  // never covers the toggle.
+  const toggleInOverlay = Boolean(
+    visible &&
+    children &&
+    !showArchiveIndicator &&
+    scrimBackdrop &&
+    nesting &&
+    nesting.depth === 0 &&
+    nesting.childCount > 0,
+  );
+  const toggleWidth = useReportNestedToggleInOverlay(toggleInOverlay);
   if (showArchiveIndicator) {
     return (
       <>
@@ -727,12 +881,22 @@ export function SidebarWorkspaceTrailingActionOverlay({
       {scrimBackdrop ? (
         <TrailingActionScrim
           backdrop={scrimBackdrop}
-          width={onArchiveButtonPress ? SCRIM_WIDTH + ARCHIVE_BUTTON_FOOTPRINT : SCRIM_WIDTH}
+          width={
+            (onArchiveButtonPress ? SCRIM_WIDTH + ARCHIVE_BUTTON_FOOTPRINT : SCRIM_WIDTH) +
+            (toggleInOverlay ? toggleWidth.value : 0)
+          }
           overhang={TRAILING_TEXT_OVERHANG}
           testID="sidebar-workspace-trailing-scrim"
         />
       ) : null}
       <View style={sidebarWorkspaceRowStyles.trailingActionOverlay}>
+        {toggleInOverlay && nesting ? (
+          <NestedChildrenToggle
+            workspaceKey={workspaceKey}
+            nesting={nesting}
+            onLayout={toggleWidth.onLayout}
+          />
+        ) : null}
         {onArchiveButtonPress ? (
           <SidebarWorkspaceArchiveButton
             workspaceKey={workspaceKey}
@@ -745,12 +909,73 @@ export function SidebarWorkspaceTrailingActionOverlay({
   );
 }
 
+/**
+ * Tells the row whether the overlay is drawing its fold toggle, before paint so the two copies
+ * never show at once, and measures the overlay's copy so the scrim can widen to sit behind it.
+ */
+function useReportNestedToggleInOverlay(inOverlay: boolean): {
+  value: number;
+  onLayout: (event: LayoutChangeEvent) => void;
+} {
+  const report = useContext(NestedToggleInOverlayContext);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    report(inOverlay);
+    return () => report(false);
+  }, [inOverlay, report]);
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
+    setWidth(Math.ceil(event.nativeEvent.layout.width) + NESTED_TOGGLE_ACTION_GAP);
+  }, []);
+  return useMemo(() => ({ value: width, onLayout }), [width, onLayout]);
+}
+
+const NESTED_TOGGLE_ACTION_GAP = 4;
+
 // The status dot centres on the title's first line, so both share its line height.
 const TITLE_LINE_HEIGHT = SIDEBAR_ROW_TITLE_LINE;
 
 const styles = StyleSheet.create((theme) => ({
   workspaceRowContent: {
     position: "relative",
+  },
+  // A child workspace starts where its parent's title starts: one leading-visual slot plus the
+  // gap after it, so the indent reads as "under that row" at every density.
+  nestedWorkspaceRowContent: {
+    position: "relative",
+    marginLeft: mapLayout(densityIconBox("md"), (box) => box + theme.spacing[2]),
+  },
+  nestedToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    height: TITLE_LINE_HEIGHT,
+    paddingHorizontal: 2,
+    borderRadius: theme.borderRadius.sm,
+    flexShrink: 0,
+  },
+  nestedToggleInOverlay: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    height: TITLE_LINE_HEIGHT,
+    paddingHorizontal: 2,
+    borderRadius: theme.borderRadius.sm,
+    flexShrink: 0,
+    marginRight: NESTED_TOGGLE_ACTION_GAP,
+  },
+  nestedToggleStandIn: {
+    opacity: 0,
+  },
+  nestedToggleCount: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    lineHeight: TITLE_LINE_HEIGHT,
+    fontVariant: ["tabular-nums"],
+  },
+  nestedToggleStatusDot: {
+    width: STATUS_INDICATOR_FILLED_DOT_SIZE,
+    height: STATUS_INDICATOR_FILLED_DOT_SIZE,
+    borderRadius: theme.borderRadius.full,
   },
   workspaceRowMain: {
     flexDirection: "row",

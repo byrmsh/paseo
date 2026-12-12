@@ -51,6 +51,8 @@ export interface SidebarWorkspaceEntry extends SidebarStatusWorkspacePlacement {
   lastUserMessageAt: Date | null;
   workspaceDirectory: string;
   workspaceDirectoryLabel: string;
+  /** The workspace whose agent created this one; the sidebar nests it under that row. */
+  parentWorkspaceId?: string | null;
   // Raw user-set title (null when the name is derived from branch/directory).
   // Prefills the rename input and signals whether a reset is available.
   title: string | null;
@@ -154,6 +156,7 @@ export function createSidebarWorkspaceEntry(input: {
     workspaceDirectory: input.workspace.workspaceDirectory,
     workspaceDirectoryLabel:
       input.workspace.worktreeSlug ?? shortenPath(input.workspace.workspaceDirectory),
+    parentWorkspaceId: input.workspace.parentWorkspaceId ?? null,
     projectKind: input.workspace.projectKind,
     workspaceKind: input.workspace.workspaceKind,
     background: input.workspace.background,

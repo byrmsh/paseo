@@ -80,6 +80,7 @@ import {
   selectSidebarGroupVisibility,
 } from "@/components/sidebar/sidebar-group-visibility";
 import { useLimitedSidebarGroup } from "@/components/sidebar/use-limited-sidebar-group";
+import { useSidebarWorkspaceNestingMap } from "@/components/sidebar/sidebar-workspace-nesting-context";
 import {
   registerSidebarVisibleWorkspaceKeysReader,
   useIsSidebarSelectionMode,
@@ -212,7 +213,9 @@ export function SidebarStatusWorkspaceList({
     [activeWorkspaceSelection, groups, workspacesCollapsed],
   );
 
+  const workspaceNesting = useSidebarWorkspaceNestingMap();
   const visibleOrderInputRef = useRef({
+    workspaceNesting,
     workspacesCollapsed,
     workspacesPeek,
     leadingPinnedWorkspace,
@@ -223,6 +226,7 @@ export function SidebarStatusWorkspaceList({
     activeWorkspaceSelection,
   });
   visibleOrderInputRef.current = {
+    workspaceNesting,
     workspacesCollapsed,
     workspacesPeek,
     leadingPinnedWorkspace,
@@ -256,6 +260,7 @@ export function SidebarStatusWorkspaceList({
           // A group with no header has nothing to collapse it with.
           collapsed: group.leading !== null && current.collapsedWorkspaceGroupKeys.has(group.key),
           policy: STATUS_GROUP_VISIBILITY,
+          nesting: current.workspaceNesting,
         });
         if (leadingItem) keys.push(leadingItem.workspaceKey);
         for (const item of visibleItems) {
@@ -483,6 +488,7 @@ function StatusGroupRows({
   onToggleWorkspacePin: ToggleSidebarWorkspacePin;
 }) {
   const activeWorkspaceSelection = useSidebarSelectedWorkspace();
+  const workspaceNesting = useSidebarWorkspaceNestingMap();
   // A group with no header has nothing to collapse it with.
   const hasHeader = group.leading !== null;
   const collapsed = hasHeader && collapsedByHeader;
@@ -502,6 +508,7 @@ function StatusGroupRows({
     expanded: workspacesExpanded,
     collapsed,
     policy: STATUS_GROUP_VISIBILITY,
+    nesting: workspaceNesting,
   });
 
   function renderWorkspaceRow(workspace: SidebarWorkspaceEntry) {

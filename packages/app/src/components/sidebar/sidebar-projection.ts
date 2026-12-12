@@ -22,9 +22,17 @@ import {
 } from "@/utils/sidebar-shortcuts";
 import { statusWorkspaceGroups, type SidebarWorkspaceGroup } from "./sidebar-labels";
 import { resolveUngroupedSortForHosts, type SidebarSort } from "./sidebar-sort";
+import {
+  nestWorkspaceLists,
+  type HiddenChildKeys,
+  type NestingLink,
+  type NestingStatus,
+  type SidebarWorkspaceNesting,
+} from "./sidebar-workspace-nesting";
 
 const UNGROUPED_GROUP_KEY = "all";
 const EMPTY_WORKSPACE_GROUPS: SidebarWorkspaceGroup[] = [];
+const NO_COLLAPSED_PARENTS: ReadonlySet<string> = new Set();
 
 export interface SidebarStructuralProjection {
   pinnedGroups: PinnedSidebarGroups;
@@ -44,6 +52,11 @@ export interface SidebarProjection {
    */
   projectIconTargets: SidebarProjectIconTarget[];
   shortcutModel: SidebarShortcutModel;
+  /**
+   * Each nested row's place under its parent workspace, keyed by `workspaceKey`. Rows absent
+   * from the map are drawn at the top level with no children.
+   */
+  workspaceNesting: ReadonlyMap<string, SidebarWorkspaceNesting>;
 }
 
 export interface SidebarProjectionInput {
@@ -61,6 +74,8 @@ export interface SidebarProjectionInput {
   workspacesCollapsed: boolean;
   collapsedProjectKeys: ReadonlySet<string>;
   collapsedWorkspaceGroupKeys: ReadonlySet<string>;
+  /** Parent workspaces whose nested children are folded away. */
+  collapsedParentWorkspaceKeys?: ReadonlySet<string>;
   t: TFunction;
 }
 
@@ -127,10 +142,16 @@ export function buildSidebarProjection(input: SidebarProjectionInput): SidebarPr
     pinnedKeys: input.pinnedKeys,
     pinnedWorkspaceOrder: input.pinnedWorkspaceOrder,
   });
-  const workspaceGroups = buildSidebarWorkspaceGroups(input);
-  const shortcutModel = buildSidebarShortcutModel({
+  const { pinnedGroups, workspaceGroups, workspaceNesting } = nestSidebarRows({
     groupMode: input.groupMode,
     pinnedGroups: structural.pinnedGroups,
+    workspaceGroups: buildSidebarWorkspaceGroups(input),
+    entriesByKey: input.workspaceEntriesByKey,
+    collapsedParentWorkspaceKeys: input.collapsedParentWorkspaceKeys ?? NO_COLLAPSED_PARENTS,
+  });
+  const shortcutModel = buildSidebarShortcutModel({
+    groupMode: input.groupMode,
+    pinnedGroups,
     workspaceGroups,
     pinnedCollapsed: input.pinnedCollapsed,
     workspacesCollapsed: input.workspacesCollapsed,
@@ -139,11 +160,94 @@ export function buildSidebarProjection(input: SidebarProjectionInput): SidebarPr
   });
 
   return {
-    pinnedGroups: structural.pinnedGroups,
+    pinnedGroups,
     workspaceGroups,
     projectIconTargets: structural.projectIconTargets,
     shortcutModel,
+    workspaceNesting,
   };
+}
+
+/**
+ * Nesting runs after grouping and sorting, so a child follows its parent into the parent's
+ * project or status group, and siblings keep the mode's order. Pinned rows are never nested.
+ * With nothing to nest, the groups come back as the objects that went in.
+ */
+export function nestSidebarRows(input: {
+  groupMode: SidebarGroupMode;
+  pinnedGroups: PinnedSidebarGroups;
+  workspaceGroups: SidebarWorkspaceGroup[];
+  entriesByKey: ReadonlyMap<string, NestingLink & Partial<NestingStatus>>;
+  collapsedParentWorkspaceKeys: ReadonlySet<string>;
+}): {
+  pinnedGroups: PinnedSidebarGroups;
+  workspaceGroups: SidebarWorkspaceGroup[];
+  workspaceNesting: ReadonlyMap<string, SidebarWorkspaceNesting>;
+  hiddenChildKeys: HiddenChildKeys;
+} {
+  const { pinnedGroups, workspaceGroups } = input;
+  if (input.groupMode === "project") {
+    const projects = pinnedGroups.unpinnedProjects;
+    const nested = nestWorkspaceLists({
+      lists: projects.map((project) => project.workspaces),
+      entriesByKey: input.entriesByKey,
+      collapsedParentKeys: input.collapsedParentWorkspaceKeys,
+    });
+    if (nested.nesting.size === 0) {
+      return {
+        pinnedGroups,
+        workspaceGroups,
+        workspaceNesting: nested.nesting,
+        hiddenChildKeys: nested.hiddenChildKeys,
+      };
+    }
+    const unpinnedProjects = projects.flatMap((project, index) => {
+      const workspaces = nested.lists[index] ?? [];
+      // A project whose every workspace moved under a parent elsewhere has nothing left to show.
+      // One that had no workspaces to begin with keeps its header and new-workspace row.
+      if (workspaces.length === 0 && project.workspaces.length > 0) return [];
+      return [
+        workspaces.length === project.workspaces.length && sameKeys(workspaces, project.workspaces)
+          ? project
+          : { ...project, workspaces },
+      ];
+    });
+    return {
+      pinnedGroups: { ...pinnedGroups, unpinnedProjects },
+      workspaceGroups,
+      workspaceNesting: nested.nesting,
+      hiddenChildKeys: nested.hiddenChildKeys,
+    };
+  }
+  const nested = nestWorkspaceLists({
+    lists: workspaceGroups.map((group) => group.rows),
+    entriesByKey: input.entriesByKey,
+    collapsedParentKeys: input.collapsedParentWorkspaceKeys,
+  });
+  if (nested.nesting.size === 0) {
+    return {
+      pinnedGroups,
+      workspaceGroups,
+      workspaceNesting: nested.nesting,
+      hiddenChildKeys: nested.hiddenChildKeys,
+    };
+  }
+  return {
+    pinnedGroups,
+    workspaceGroups: workspaceGroups.flatMap((group, index) => {
+      const rows = nested.lists[index] ?? [];
+      return rows.length === 0 ? [] : [{ ...group, rows }];
+    }),
+    workspaceNesting: nested.nesting,
+    hiddenChildKeys: nested.hiddenChildKeys,
+  };
+}
+
+function sameKeys(
+  left: readonly { workspaceKey: string }[],
+  right: readonly { workspaceKey: string }[],
+): boolean {
+  return left.every((row, index) => row.workspaceKey === right[index]?.workspaceKey);
 }
 
 function workspaceSections(

@@ -12,12 +12,14 @@ import {
   toggleProjectCollapsed,
   toggleWorkspaceGroupCollapsed,
   toggleWorkspacesCollapsed,
+  toggleParentWorkspaceCollapsed,
 } from "@/stores/sidebar-collapsed-sections-store/state";
 
 function emptyState(): CollapsedProjectsState {
   return {
     collapsedProjectKeys: new Set(),
     collapsedWorkspaceGroupKeys: new Set(),
+    collapsedParentWorkspaceKeys: new Set(),
     collapsedPinned: false,
     collapsedWorkspaces: false,
     collapsedPlugins: false,
@@ -42,6 +44,7 @@ describe("sidebar collapsed projects transitions", () => {
     const state: CollapsedProjectsState = {
       collapsedProjectKeys: new Set(["project-a", "project-b"]),
       collapsedWorkspaceGroupKeys: new Set(["running"]),
+      collapsedParentWorkspaceKeys: new Set(),
       collapsedPinned: true,
       collapsedWorkspaces: true,
       collapsedPlugins: false,
@@ -51,6 +54,7 @@ describe("sidebar collapsed projects transitions", () => {
     expect(serializeCollapsedProjects(state)).toEqual({
       collapsedProjectKeys: ["project-a", "project-b"],
       collapsedWorkspaceGroupKeys: ["running"],
+      collapsedParentWorkspaceKeys: [],
       collapsedPinned: true,
       collapsedWorkspaces: true,
       collapsedPlugins: false,
@@ -144,5 +148,43 @@ describe("sidebar collapsed sections across versions", () => {
     expect(restored.collapsedPinned).toBe(true);
     expect(restored.collapsedWorkspaces).toBe(true);
     expect(restored.expandedArchived).toBe(true);
+  });
+});
+
+describe("collapsed parent workspaces", () => {
+  it("toggles a parent's fold and persists it", () => {
+    const base = {
+      collapsedProjectKeys: new Set<string>(),
+      collapsedWorkspaceGroupKeys: new Set<string>(),
+      collapsedParentWorkspaceKeys: new Set<string>(),
+      collapsedPinned: false,
+      collapsedWorkspaces: false,
+      collapsedPlugins: false,
+      expandedArchived: false,
+    };
+    const folded = toggleParentWorkspaceCollapsed(base, "srv:plan");
+    expect(folded.collapsedParentWorkspaceKeys.has("srv:plan")).toBe(true);
+    const persisted = serializeCollapsedProjects(folded);
+    expect(persisted.collapsedParentWorkspaceKeys).toEqual(["srv:plan"]);
+    const restored = mergePersistedCollapsedProjects(persisted, base);
+    expect(restored.collapsedParentWorkspaceKeys.has("srv:plan")).toBe(true);
+    expect(
+      toggleParentWorkspaceCollapsed(folded, "srv:plan").collapsedParentWorkspaceKeys.size,
+    ).toBe(0);
+  });
+
+  it("restores nothing from a store written before parents could fold", () => {
+    const current = {
+      collapsedProjectKeys: new Set<string>(),
+      collapsedWorkspaceGroupKeys: new Set<string>(),
+      collapsedParentWorkspaceKeys: new Set<string>(),
+      collapsedPinned: false,
+      collapsedWorkspaces: false,
+      collapsedPlugins: false,
+      expandedArchived: false,
+    };
+    const restored = mergePersistedCollapsedProjects({ collapsedProjectKeys: ["p"] }, current);
+    expect(restored.collapsedParentWorkspaceKeys.size).toBe(0);
+    expect(restored.collapsedProjectKeys.has("p")).toBe(true);
   });
 });

@@ -1354,6 +1354,10 @@ export const es: TranslationResources = {
     statusGroupAccessibility: "Grupo {{label}}",
     heartbeatCount_one: "{{count}} latido",
     heartbeatCount_other: "{{count}} latidos",
+    nestedChildren: {
+      expand: "Mostrar espacios de trabajo hijos ({{count}})",
+      collapse: "Ocultar espacios de trabajo hijos ({{count}})",
+    },
     statusBucket: {
       needsInput: "Necesita datos",
       failed: "Con error",
