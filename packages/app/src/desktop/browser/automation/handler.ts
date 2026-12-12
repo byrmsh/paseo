@@ -16,11 +16,17 @@ import {
   prepareHostBrowserPartition as prepareHostBrowserPartitionDefault,
   readHostBrowserRouting as readHostBrowserRoutingDefault,
 } from "@/desktop/browser/proxy";
+import {
+  DEFAULT_BROWSER_PROFILE_SLUG,
+  getBrowserProfilePartition,
+} from "@/desktop/browser/profiles";
+import { i18n } from "@/i18n/i18next";
 import { installBrowserFocusGuardBridge } from "./focus-guard";
 import {
   createFixedBrowserViewport,
   createWorkspaceBrowser,
   getBrowserRecord,
+  resolveBrowserRoutingMode,
   useBrowserStore,
   waitForBrowserHydration,
 } from "@/desktop/browser/store";
@@ -49,6 +55,11 @@ interface BrowserAutomationClient {
   sendBrowserAutomationExecuteResponse(response: BrowserAutomationExecuteResponse): void;
 }
 
+type ListBrowserProfiles = () => Promise<Array<{ slug: string; name: string }>>;
+
+const listBrowserProfilesDefault: ListBrowserProfiles = async () =>
+  (await getDesktopHost()?.browser?.listProfiles?.()) ?? [];
+
 export interface BrowserAutomationHandlerOptions {
   client: BrowserAutomationClient;
   serverId?: string;
@@ -56,6 +67,7 @@ export interface BrowserAutomationHandlerOptions {
   ensureResidentBrowserWebview?: typeof ensureResidentBrowserWebviewDefault;
   readHostBrowserRouting?: typeof readHostBrowserRoutingDefault;
   prepareHostBrowserPartition?: typeof prepareHostBrowserPartitionDefault;
+  listBrowserProfiles?: ListBrowserProfiles;
   registrationWaitTimeoutMs?: number;
   registrationPollIntervalMs?: number;
 }
@@ -77,6 +89,7 @@ export function mountBrowserAutomationHandler(
       readHostBrowserRouting: options.readHostBrowserRouting ?? readHostBrowserRoutingDefault,
       prepareHostBrowserPartition:
         options.prepareHostBrowserPartition ?? prepareHostBrowserPartitionDefault,
+      listBrowserProfiles: options.listBrowserProfiles ?? listBrowserProfilesDefault,
       ...(options.registrationWaitTimeoutMs !== undefined
         ? { registrationWaitTimeoutMs: options.registrationWaitTimeoutMs }
         : {}),
@@ -138,6 +151,7 @@ async function handleBrowserAutomationRequest(params: {
   ensureResidentBrowserWebview: typeof ensureResidentBrowserWebviewDefault;
   readHostBrowserRouting: typeof readHostBrowserRoutingDefault;
   prepareHostBrowserPartition: typeof prepareHostBrowserPartitionDefault;
+  listBrowserProfiles: ListBrowserProfiles;
   registrationWaitTimeoutMs?: number;
   registrationPollIntervalMs?: number;
 }): Promise<void> {
@@ -149,6 +163,7 @@ async function handleBrowserAutomationRequest(params: {
     ensureResidentBrowserWebview,
     readHostBrowserRouting,
     prepareHostBrowserPartition,
+    listBrowserProfiles,
     registrationWaitTimeoutMs,
     registrationPollIntervalMs,
   } = params;
@@ -166,6 +181,7 @@ async function handleBrowserAutomationRequest(params: {
           ensureResidentBrowserWebview,
           readHostBrowserRouting,
           prepareHostBrowserPartition,
+          listBrowserProfiles,
           ...(registrationWaitTimeoutMs !== undefined ? { registrationWaitTimeoutMs } : {}),
           ...(registrationPollIntervalMs !== undefined ? { registrationPollIntervalMs } : {}),
         }),
@@ -184,6 +200,43 @@ async function handleBrowserAutomationRequest(params: {
       type: "browser.automation.execute.response",
       payload: resizeBrowserTabForRequest({ request, serverId }),
     });
+    return;
+  }
+
+  if (request.command.command === "list_profiles") {
+    try {
+      client.sendBrowserAutomationExecuteResponse({
+        type: "browser.automation.execute.response",
+        payload: await listProfilesForRequest({ request, listBrowserProfiles }),
+      });
+    } catch (error) {
+      client.sendBrowserAutomationExecuteResponse({
+        type: "browser.automation.execute.response",
+        payload: normalizeThrownBridgeError(request.requestId, error),
+      });
+    }
+    return;
+  }
+
+  if (request.command.command === "set_routing" || request.command.command === "set_profile") {
+    try {
+      client.sendBrowserAutomationExecuteResponse({
+        type: "browser.automation.execute.response",
+        payload: await setBrowserTabRoutingOrProfileForRequest({
+          request,
+          serverId,
+          ensureResidentBrowserWebview,
+          readHostBrowserRouting,
+          prepareHostBrowserPartition,
+          listBrowserProfiles,
+        }),
+      });
+    } catch (error) {
+      client.sendBrowserAutomationExecuteResponse({
+        type: "browser.automation.execute.response",
+        payload: normalizeThrownBridgeError(request.requestId, error),
+      });
+    }
     return;
   }
 
@@ -279,10 +332,217 @@ async function forwardAutomationRequest(params: {
       serverId: normalizedServerId,
       uploadRoot,
     });
-    return normalizeBridgePayload(request.requestId, payload);
+    return annotateTabRouting(
+      normalizeBridgePayload(request.requestId, payload),
+      readHostBrowserRouting(normalizedServerId).kind === "remote",
+    );
   } catch (error) {
     return normalizeThrownBridgeError(request.requestId, error);
   }
+}
+
+function annotateTabRouting(
+  payload: BrowserAutomationResponsePayload,
+  isRemoteHost: boolean,
+): BrowserAutomationResponsePayload {
+  if (!payload.ok || payload.result.command !== "list_tabs") {
+    return payload;
+  }
+  return {
+    ...payload,
+    result: {
+      ...payload.result,
+      tabs: payload.result.tabs.map((tab) => ({
+        ...tab,
+        routing: resolveBrowserRoutingMode(getBrowserRecord(tab.browserId), isRemoteHost),
+        profile: getBrowserRecord(tab.browserId)?.profileSlug ?? DEFAULT_BROWSER_PROFILE_SLUG,
+      })),
+    },
+  };
+}
+
+type ProfileResolution = { ok: true; slug: string } | { ok: false; message: string };
+
+async function resolveRequestedProfile(
+  requested: string,
+  listBrowserProfiles: ListBrowserProfiles,
+): Promise<ProfileResolution> {
+  const wanted = requested.trim();
+  if (wanted === DEFAULT_BROWSER_PROFILE_SLUG) {
+    return { ok: true, slug: DEFAULT_BROWSER_PROFILE_SLUG };
+  }
+  const catalog = await listBrowserProfiles();
+  const match =
+    catalog.find((entry) => entry.slug === wanted) ??
+    catalog.find((entry) => entry.name.toLowerCase() === wanted.toLowerCase());
+  if (match) {
+    return { ok: true, slug: match.slug };
+  }
+  const slugs = [DEFAULT_BROWSER_PROFILE_SLUG, ...catalog.map((entry) => entry.slug)];
+  return {
+    ok: false,
+    message: `Unknown browser profile "${wanted}". Available profile slugs: ${slugs.join(", ")}. Profiles are created by the user in Settings.`,
+  };
+}
+
+/** The webview partition for a profile under the given routing; undefined means the default. */
+async function resolveTabPartition(input: {
+  serverId: string;
+  routing: "host" | "local";
+  profileSlug: string;
+  prepareHostBrowserPartition: typeof prepareHostBrowserPartitionDefault;
+}): Promise<{ ok: true; partition: string } | { ok: false; message: string }> {
+  if (input.routing === "host") {
+    const prepared = await input.prepareHostBrowserPartition(input.serverId, {
+      profileSlug: input.profileSlug,
+    });
+    return prepared.ok
+      ? { ok: true, partition: prepared.partition }
+      : { ok: false, message: prepared.message };
+  }
+  return { ok: true, partition: getBrowserProfilePartition(input.profileSlug) };
+}
+
+async function listProfilesForRequest(params: {
+  request: BrowserAutomationExecuteRequest;
+  listBrowserProfiles: ListBrowserProfiles;
+}): Promise<BrowserAutomationResponsePayload> {
+  const catalog = await params.listBrowserProfiles();
+  return {
+    requestId: params.request.requestId,
+    ok: true,
+    result: {
+      command: "list_profiles",
+      profiles: [
+        {
+          slug: DEFAULT_BROWSER_PROFILE_SLUG,
+          name: i18n.t("workspace.browser.profiles.default"),
+          isDefault: true,
+        },
+        ...catalog.map((entry) => ({ slug: entry.slug, name: entry.name, isDefault: false })),
+      ],
+    },
+  };
+}
+
+async function setBrowserTabRoutingOrProfileForRequest(params: {
+  request: BrowserAutomationExecuteRequest;
+  serverId?: string;
+  ensureResidentBrowserWebview: typeof ensureResidentBrowserWebviewDefault;
+  readHostBrowserRouting: typeof readHostBrowserRoutingDefault;
+  prepareHostBrowserPartition: typeof prepareHostBrowserPartitionDefault;
+  listBrowserProfiles: ListBrowserProfiles;
+}): Promise<BrowserAutomationResponsePayload> {
+  const {
+    request,
+    serverId,
+    ensureResidentBrowserWebview,
+    readHostBrowserRouting,
+    prepareHostBrowserPartition,
+    listBrowserProfiles,
+  } = params;
+  const command = request.command as Extract<
+    BrowserAutomationExecuteRequest["command"],
+    { command: "set_routing" | "set_profile" }
+  >;
+  const { browserId } = command.args;
+  const normalizedServerId = serverId?.trim();
+  const workspaceId = request.workspaceId?.trim();
+  if (!normalizedServerId || !workspaceId) {
+    return browserAutomationFailure({
+      requestId: request.requestId,
+      code: "browser_denied",
+      message: "Cannot change browser routing or profile without a workspace context.",
+    });
+  }
+  const record = getBrowserRecord(browserId);
+  if (
+    !record ||
+    !findWorkspaceBrowserTab({ serverId: normalizedServerId, workspaceId, browserId })
+  ) {
+    return browserAutomationFailure({
+      requestId: request.requestId,
+      code: "browser_tab_not_found",
+      message: `No browser tab found for ID: ${browserId}`,
+    });
+  }
+
+  const isRemoteHost = readHostBrowserRouting(normalizedServerId).kind === "remote";
+  const currentRouting = resolveBrowserRoutingMode(record, isRemoteHost);
+  // A local daemon has no host proxy: its tabs always browse locally. Report that truthfully.
+  let routing = currentRouting;
+  let profileSlug = record.profileSlug;
+  if (command.command === "set_routing") {
+    routing = isRemoteHost ? command.args.routing : "local";
+  } else {
+    const resolved = await resolveRequestedProfile(command.args.profile, listBrowserProfiles);
+    if (!resolved.ok) {
+      return browserAutomationFailure({
+        requestId: request.requestId,
+        code: "browser_unsupported",
+        message: resolved.message,
+      });
+    }
+    profileSlug = resolved.slug;
+  }
+
+  const ok = (): BrowserAutomationResponsePayload => ({
+    requestId: request.requestId,
+    ok: true,
+    result:
+      command.command === "set_routing"
+        ? { command: "set_routing", browserId, routing }
+        : {
+            command: "set_profile",
+            browserId,
+            profile: profileSlug,
+            ...(isRemoteHost ? { routing } : {}),
+          },
+  });
+  if (routing === currentRouting && profileSlug === record.profileSlug) {
+    if (isRemoteHost && record.routingMode !== routing) {
+      useBrowserStore.getState().setBrowserRoutingMode(browserId, routing);
+    }
+    return ok();
+  }
+
+  const target = await resolveTabPartition({
+    serverId: normalizedServerId,
+    routing,
+    profileSlug,
+    prepareHostBrowserPartition,
+  });
+  if (!target.ok) {
+    return browserAutomationFailure({
+      requestId: request.requestId,
+      code: "browser_unsupported",
+      message: target.message,
+    });
+  }
+
+  // A webview's partition is fixed at creation, so swap in a fresh one on the new partition at
+  // the tab's current URL. A mounted pane picks it up through the same partition-change path
+  // the toolbar toggle and profile selector use; a background tab keeps it as its resident webview.
+  ensureResidentBrowserWebview({
+    browserId,
+    serverId: normalizedServerId,
+    workspaceId,
+    url: record.url,
+    partition: target.partition,
+  });
+  const store = useBrowserStore.getState();
+  if (profileSlug !== record.profileSlug) {
+    store.updateBrowser(browserId, {
+      profileSlug,
+      canGoBack: false,
+      canGoForward: false,
+      lastError: null,
+    });
+  }
+  if (isRemoteHost && routing !== record.routingMode) {
+    store.setBrowserRoutingMode(browserId, routing);
+  }
+  return ok();
 }
 
 function resizeBrowserTabForRequest(params: {
@@ -425,6 +685,48 @@ function findWorkspaceBrowserTab(input: {
   return tab ? { workspaceKey, tabId: tab.tabId } : null;
 }
 
+async function resolveNewTabPlacement(input: {
+  serverId: string;
+  isRemoteHost: boolean;
+  requestedRouting: "host" | "local" | undefined;
+  requestedProfile: string | undefined;
+  listBrowserProfiles: ListBrowserProfiles;
+  prepareHostBrowserPartition: typeof prepareHostBrowserPartitionDefault;
+}): Promise<
+  | {
+      ok: true;
+      profileSlug: string;
+      routingMode: "host" | "local" | undefined;
+      targetPartition: string | undefined;
+    }
+  | { ok: false; message: string }
+> {
+  let profileSlug = DEFAULT_BROWSER_PROFILE_SLUG;
+  if (input.requestedProfile !== undefined) {
+    const resolved = await resolveRequestedProfile(
+      input.requestedProfile,
+      input.listBrowserProfiles,
+    );
+    if (!resolved.ok) return resolved;
+    profileSlug = resolved.slug;
+  }
+  let routingMode: "host" | "local" | undefined;
+  if (input.isRemoteHost) {
+    routingMode = input.requestedRouting === "local" ? "local" : "host";
+  }
+  if (routingMode !== "host" && profileSlug === DEFAULT_BROWSER_PROFILE_SLUG) {
+    return { ok: true, profileSlug, routingMode, targetPartition: undefined };
+  }
+  const target = await resolveTabPartition({
+    serverId: input.serverId,
+    routing: routingMode ?? "local",
+    profileSlug,
+    prepareHostBrowserPartition: input.prepareHostBrowserPartition,
+  });
+  if (!target.ok) return target;
+  return { ok: true, profileSlug, routingMode, targetPartition: target.partition };
+}
+
 async function openBrowserTabForRequest(params: {
   request: BrowserAutomationExecuteRequest;
   serverId?: string;
@@ -432,6 +734,7 @@ async function openBrowserTabForRequest(params: {
   ensureResidentBrowserWebview: typeof ensureResidentBrowserWebviewDefault;
   readHostBrowserRouting: typeof readHostBrowserRoutingDefault;
   prepareHostBrowserPartition: typeof prepareHostBrowserPartitionDefault;
+  listBrowserProfiles: ListBrowserProfiles;
   registrationWaitTimeoutMs?: number;
   registrationPollIntervalMs?: number;
 }): Promise<BrowserAutomationResponsePayload> {
@@ -442,6 +745,7 @@ async function openBrowserTabForRequest(params: {
     ensureResidentBrowserWebview,
     readHostBrowserRouting,
     prepareHostBrowserPartition,
+    listBrowserProfiles,
     registrationWaitTimeoutMs,
     registrationPollIntervalMs,
   } = params;
@@ -467,27 +771,29 @@ async function openBrowserTabForRequest(params: {
     });
   }
 
-  const hostRouting = readHostBrowserRouting(serverId);
-  let targetPartition: string | undefined;
-  let routingMode: "host" | "local" | undefined;
-  if (hostRouting.kind === "remote") {
-    const prepared = await prepareHostBrowserPartition(serverId);
-    if (!prepared.ok) {
-      return browserAutomationFailure({
-        requestId: request.requestId,
-        code: "browser_unsupported",
-        message: prepared.message,
-      });
-    }
-    targetPartition = prepared.partition;
-    routingMode = "host";
+  const placement = await resolveNewTabPlacement({
+    serverId,
+    isRemoteHost: readHostBrowserRouting(serverId).kind === "remote",
+    requestedRouting: command.args.routing,
+    requestedProfile: command.args.profile,
+    listBrowserProfiles,
+    prepareHostBrowserPartition,
+  });
+  if (!placement.ok) {
+    return browserAutomationFailure({
+      requestId: request.requestId,
+      code: "browser_unsupported",
+      message: placement.message,
+    });
   }
+  const { profileSlug, routingMode, targetPartition } = placement;
 
   await waitForBrowserHydration();
   const url = command.args.url ?? "about:blank";
   const { browserId, url: normalizedUrl } = createWorkspaceBrowser({
     initialUrl: url,
     routingMode,
+    ...(profileSlug !== DEFAULT_BROWSER_PROFILE_SLUG ? { profileSlug } : {}),
   });
   const tabId = useWorkspaceLayoutStore.getState().openTab({
     workspaceKey,
@@ -534,7 +840,14 @@ async function openBrowserTabForRequest(params: {
   return {
     requestId: request.requestId,
     ok: true,
-    result: { command: "new_tab", browserId, workspaceId, url: normalizedUrl },
+    result: {
+      command: "new_tab",
+      browserId,
+      workspaceId,
+      url: normalizedUrl,
+      routing: routingMode ?? "local",
+      profile: profileSlug,
+    },
   };
 }
 
