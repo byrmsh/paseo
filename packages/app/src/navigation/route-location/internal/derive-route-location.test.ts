@@ -41,6 +41,7 @@ describe("deriveRouteLocationFromRootState", () => {
       isNewWorkspaceRoute: false,
       isSchedulesRoute: false,
       isPluginsRoute: false,
+      isSessionsRoute: false,
       atStartupIndex: true,
     });
 
@@ -300,6 +301,17 @@ describe("deriveRouteLocationFromRootState", () => {
       pathname: "/schedules",
       isSchedulesRoute: true,
       isNewWorkspaceRoute: false,
+      isWorkspaceRoute: false,
+    });
+
+    const sessionsRoute = deriveRouteLocationFromRootState({
+      index: 0,
+      routes: [{ key: "sessions-1", name: "sessions" }],
+    });
+    expect(sessionsRoute).toMatchObject({
+      pathname: "/sessions",
+      isSessionsRoute: true,
+      isSchedulesRoute: false,
       isWorkspaceRoute: false,
     });
   });

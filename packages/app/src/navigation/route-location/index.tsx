@@ -53,7 +53,7 @@ const RouteLocationContext = createContext<RouteLocationStore>(EMPTY_ROUTE_LOCAT
 
 export interface AppChromeRouteSlice {
   readonly routeServerId: string | null;
-  /** A screen for every host, such as New workspace, Schedules or Plugins. */
+  /** A screen for every host, such as New workspace, Schedules, Plugins or History. */
   readonly isAppWide: boolean;
   readonly isSettings: boolean;
 }
@@ -69,7 +69,11 @@ function areAppChromeRouteSlicesEqual(a: AppChromeRouteSlice, b: AppChromeRouteS
 function selectAppChromeRouteSlice(location: RouteLocation): AppChromeRouteSlice {
   return {
     routeServerId: location.routeServerId,
-    isAppWide: location.isNewWorkspaceRoute || location.isSchedulesRoute || location.isPluginsRoute,
+    isAppWide:
+      location.isNewWorkspaceRoute ||
+      location.isSchedulesRoute ||
+      location.isPluginsRoute ||
+      location.isSessionsRoute,
     isSettings: location.isSettingsRoute,
   };
 }

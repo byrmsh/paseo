@@ -60,6 +60,7 @@ export function areRouteLocationsEqual(a: RouteLocation, b: RouteLocation): bool
     a.isNewWorkspaceRoute === b.isNewWorkspaceRoute &&
     a.isSchedulesRoute === b.isSchedulesRoute &&
     a.isPluginsRoute === b.isPluginsRoute &&
+    a.isSessionsRoute === b.isSessionsRoute &&
     a.atStartupIndex === b.atStartupIndex &&
     areShallowParamsEqual(a.focusedParams, b.focusedParams)
   );

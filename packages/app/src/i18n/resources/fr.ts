@@ -425,6 +425,18 @@ export const fr: TranslationResources = {
       unarchiving: "Désarchivage...",
     },
   },
+  sessions: {
+    title: "Historique",
+    empty: "Aucune session pour l’instant",
+    noMatches: "Aucune session correspondante",
+    tooManyMatches: "Trop de résultats — affinez la recherche",
+    hostLoadFailed: "{{host}} : impossible de charger l’historique",
+    searchPlaceholder: "Rechercher dans l’historique",
+    actions: {
+      loadMore: "Charger plus",
+      clearSearch: "Effacer la recherche",
+    },
+  },
   archivedAgents: {
     title: "Agents archivés",
     empty: "Aucun agent archivé",
@@ -434,8 +446,30 @@ export const fr: TranslationResources = {
   },
   agentList: {
     fallbackTitle: "Nouvelle session",
+    dateSections: {
+      recent: "Récents",
+      today: "Aujourd’hui",
+      yesterday: "Hier",
+      thisWeek: "Cette semaine",
+      thisMonth: "Ce mois-ci",
+      older: "Plus anciens",
+    },
+    status: {
+      initializing: "Démarrage…",
+      idle: "Inactif",
+      running: "En cours",
+      error: "Erreur",
+      closed: "Fermé",
+    },
     badges: {
       archived: "Archivé",
+      pending: "{{count}} en attente",
+      attention: "Attention",
+    },
+    archiveSheet: {
+      hostOffline: "Hôte hors ligne",
+      runningAgent: "Cet agent est toujours en cours d’exécution. L’archiver l’arrêtera.",
+      archive: "Archiver",
     },
   },
   message: {
@@ -1555,6 +1589,7 @@ export const fr: TranslationResources = {
       appName: "Paseo",
     },
     sections: {
+      sessions: "Historique",
       search: "Recherche",
       schedules: "Planifications",
     },
