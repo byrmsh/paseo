@@ -2,3 +2,4 @@
 # sync.sh rebases each onto upstream main and merges them, in this order, into `fork`.
 feat/nest-child-workspaces
 feat/browser-tab-routing
+feat/history-page
