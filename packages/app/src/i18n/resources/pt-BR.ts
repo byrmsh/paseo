@@ -1436,6 +1436,10 @@ export const ptBR: TranslationResources = {
     statusGroupAccessibility: "Grupo {{label}}",
     heartbeatCount_one: "{{count}} batimento",
     heartbeatCount_other: "{{count}} batimentos",
+    nestedChildren: {
+      expand: "Mostrar espaços de trabalho filhos ({{count}})",
+      collapse: "Ocultar espaços de trabalho filhos ({{count}})",
+    },
     statusBucket: {
       needsInput: "Precisa de resposta",
       failed: "Com falha",
