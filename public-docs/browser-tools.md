@@ -20,15 +20,24 @@ Arguments marked `?` are optional.
 
 ## Tabs
 
-| Tool                 | Arguments                  | Purpose                                                                    |
-| -------------------- | -------------------------- | -------------------------------------------------------------------------- |
-| `browser_list_hosts` | —                          | List connected browser hosts by name and ID, including hosts with no tabs. |
-| `browser_list_tabs`  | —                          | List workspace tabs and their browser hosts.                               |
-| `browser_new_tab`    | `url?, browserHostId?`     | Open a background tab and return its `browserId` and browser host.         |
-| `browser_close_tab`  | `browserId`                | Close a tab and clean up its webview.                                      |
-| `browser_resize`     | `browserId, width, height` | Resize the tab's viewport — check a layout at phone or tablet dimensions.  |
+| Tool                  | Arguments                        | Purpose                                                                        |
+| --------------------- | -------------------------------- | ------------------------------------------------------------------------------ |
+| `browser_list_hosts`  | —                                | List connected browser hosts by name and ID, including hosts with no tabs.     |
+| `browser_list_tabs`   | —                                | List workspace tabs, their browser hosts, and each tab's `routing`.            |
+| `browser_new_tab`     | `url?, browserHostId?, routing?` | Open a background tab and return its `browserId`, browser host, and `routing`. |
+| `browser_set_routing` | `browserId, routing`             | Switch a tab between host and local routing; the tab reloads its current URL.  |
+| `browser_close_tab`   | `browserId`                      | Close a tab and clean up its webview.                                          |
+| `browser_resize`      | `browserId, width, height`       | Resize the tab's viewport — check a layout at phone or tablet dimensions.      |
 
 With one host that can open tabs, omit `browserHostId`. With several, pass an ID from `browser_list_hosts`. In Paseo Desktop, search for **Copy browser host name** in the Command Center. The result shows the same name the agent sees. Select it to copy the name. If the selected host is unavailable, list hosts again.
+
+### Routing
+
+When the daemon runs on another machine, a tab's traffic goes through the daemon host's network by default (`routing: "host"`). Pass `routing: "local"` to `browser_new_tab`, or call `browser_set_routing`, to browse through the app machine's own network instead. This is the same switch as the toggle in the tab's toolbar. A new tab does not inherit routing from other tabs; omit `routing` for the default. With a local daemon every tab is always `local`. Changing routing needs an up-to-date Paseo app.
+
+### Profiles
+
+Each tab uses a browser profile, a separate cookie and session store. Call `browser_list_profiles` to see the slugs, then pass one as `profile` to `browser_new_tab` or `browser_set_profile`. Omit it for the default profile. An unknown slug fails with the list of available slugs. Agents cannot create profiles; the user creates them in Settings. Profiles combine with routing: a tab on a remote daemon keeps its own cookie store for each profile under both host and local routing. `browser_list_tabs` shows each tab's `profile`. Profiles need an up-to-date Paseo app.
 
 ## Reading the page
 

@@ -320,6 +320,42 @@ describe("BrowserToolsBroker", () => {
     });
   });
 
+  test("hosts that do not advertise set_routing get a clear error instead of a routing arg", async () => {
+    const broker = createBroker();
+    const oldHost = new FakeBrowserHostClient("old", {
+      supportedCommands: BROWSER_AUTOMATION_COMMAND_NAMES.filter(
+        (name) => name !== "set_routing" && name !== "set_profile",
+      ),
+    });
+    broker.registerClient(oldHost);
+
+    await expect(
+      broker.execute({
+        command: { command: "new_tab", args: { routing: "local" } },
+        workspaceId: "workspace-1",
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: "browser_unsupported", message: expect.stringContaining("routing") },
+    });
+    await expect(
+      broker.execute({
+        command: { command: "new_tab", args: { profile: "work" } },
+        workspaceId: "workspace-1",
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: "browser_unsupported", message: expect.stringContaining("profile") },
+    });
+    await expect(
+      broker.execute({
+        command: { command: "set_routing", args: { browserId: BROWSER_ID, routing: "host" } },
+        workspaceId: "workspace-1",
+      }),
+    ).resolves.toMatchObject({ ok: false });
+    expect(oldHost.receivedRequests).toEqual([]);
+  });
+
   test("a disconnected selection stays invalid and the sole eligible host is automatic", async () => {
     const broker = createBroker();
     const formerHost = new FakeBrowserHostClient("former", { label: "Mac Mini · Window 1" });
@@ -574,6 +610,16 @@ describe("BrowserToolsBroker", () => {
       name: "resize",
       command: { command: "resize", args: { browserId: BROWSER_ID, width: 1024, height: 768 } },
       result: { command: "resize", browserId: BROWSER_ID, width: 1024, height: 768 },
+    },
+    {
+      name: "set_routing",
+      command: { command: "set_routing", args: { browserId: BROWSER_ID, routing: "local" } },
+      result: { command: "set_routing", browserId: BROWSER_ID, routing: "local" },
+    },
+    {
+      name: "set_profile",
+      command: { command: "set_profile", args: { browserId: BROWSER_ID, profile: "work" } },
+      result: { command: "set_profile", browserId: BROWSER_ID, profile: "work" },
     },
     {
       name: "close_tab",
