@@ -25,6 +25,7 @@ import {
   useSidebarSelectedWorkspace,
   useSidebarWorkspaceHighlightEnabled,
 } from "@/components/sidebar/sidebar-selected-workspace";
+import { SidebarWorkspaceNestingContext } from "@/components/sidebar/sidebar-workspace-nesting-context";
 import { usePinnedSidebarKeys } from "@/hooks/use-sidebar-pins";
 import { useSidebarWorkspaceEntries } from "@/hooks/use-sidebar-workspace-entries";
 import {
@@ -82,6 +83,7 @@ const EMPTY_PROJECTION: SidebarProjection = {
   sections: [],
   shortcuts: EMPTY_SHORTCUT_MODEL,
   scrollTestID: "sidebar-project-workspace-list-scroll",
+  workspaceNesting: new Map(),
 };
 
 class ExternalValueStore<T> {
@@ -453,6 +455,9 @@ function useSidebarFilteredData(options: {
   const collapsedWorkspaceGroupKeys = useSidebarCollapsedSectionsStore(
     (state) => state.collapsedWorkspaceGroupKeys,
   );
+  const collapsedParentWorkspaceKeys = useSidebarCollapsedSectionsStore(
+    (state) => state.collapsedParentWorkspaceKeys,
+  );
   const pinnedCollapsed = useSidebarCollapsedSectionsStore((state) => state.collapsedPinned);
   const workspacesCollapsed = useSidebarCollapsedSectionsStore(
     (state) => state.collapsedWorkspaces,
@@ -590,6 +595,7 @@ function useSidebarFilteredData(options: {
     resolvedProjectFilters,
     collapsedProjectKeys,
     collapsedWorkspaceGroupKeys,
+    collapsedParentWorkspaceKeys,
     pinnedCollapsed,
     workspacesCollapsed,
     pinnedWorkspaceOrder,
@@ -800,6 +806,7 @@ function SidebarVisualProducerCore({
           workspacesCollapsed: data.workspacesCollapsed,
           collapsedProjectKeys: data.collapsedProjectKeys,
           collapsedWorkspaceGroupKeys: data.collapsedWorkspaceGroupKeys,
+          collapsedParentWorkspaceKeys: data.collapsedParentWorkspaceKeys,
           t,
           expanded: effectiveExpanded,
           badges,
@@ -819,6 +826,7 @@ function SidebarVisualProducerCore({
       badges,
       capabilities,
       connected,
+      data.collapsedParentWorkspaceKeys,
       data.collapsedProjectKeys,
       data.collapsedWorkspaceGroupKeys,
       data.filteredProjects,
@@ -901,7 +909,9 @@ function SidebarVisualProducerCore({
  */
 function SidebarShortcutProducer({ stores }: { stores: SidebarModelStores }): null {
   const { t } = useTranslation();
-  const data = useSidebarFilteredData({ entriesEnabled: false, demandEnabled: true });
+  // Entries carry the parent links that nest child workspaces, which move rows and so change
+  // which workspace each 1-9 shortcut opens.
+  const data = useSidebarFilteredData({ entriesEnabled: true, demandEnabled: true });
 
   const { shortcuts } = useMemo(
     () =>
@@ -920,11 +930,13 @@ function SidebarShortcutProducer({ stores }: { stores: SidebarModelStores }): nu
           workspacesCollapsed: data.workspacesCollapsed,
           collapsedProjectKeys: data.collapsedProjectKeys,
           collapsedWorkspaceGroupKeys: data.collapsedWorkspaceGroupKeys,
+          collapsedParentWorkspaceKeys: data.collapsedParentWorkspaceKeys,
           t,
         },
         stores.shortcutStore.getSnapshot().shortcutModel,
       ),
     [
+      data.collapsedParentWorkspaceKeys,
       data.collapsedProjectKeys,
       data.collapsedWorkspaceGroupKeys,
       data.filteredProjects,
@@ -993,8 +1005,25 @@ export function SidebarModelProvider({
         />
       ) : null}
       {shortcutOnlyActive ? <SidebarShortcutProducer stores={stores} /> : null}
-      {children}
+      <SidebarWorkspaceNestingProvider stores={stores}>{children}</SidebarWorkspaceNestingProvider>
     </SidebarModelStoresContext.Provider>
+  );
+}
+
+/** Publishes the projection's nesting to the rows; re-renders only when the map changes. */
+function SidebarWorkspaceNestingProvider({
+  stores,
+  children,
+}: {
+  stores: SidebarModelStores;
+  children: ReactNode;
+}) {
+  const getNesting = () => stores.visualStore.getSnapshot().projection.workspaceNesting;
+  const nesting = useSyncExternalStore(stores.visualStore.subscribe, getNesting, getNesting);
+  return (
+    <SidebarWorkspaceNestingContext.Provider value={nesting}>
+      {children}
+    </SidebarWorkspaceNestingContext.Provider>
   );
 }
 

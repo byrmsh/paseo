@@ -3,6 +3,8 @@ import { z } from "zod";
 export interface CollapsedProjectsState {
   collapsedProjectKeys: Set<string>;
   collapsedWorkspaceGroupKeys: Set<string>;
+  /** Parent workspaces whose nested child workspaces are folded under them. */
+  collapsedParentWorkspaceKeys: Set<string>;
   collapsedPinned: boolean;
   collapsedWorkspaces: boolean;
   /** The phone sidebar's Plugins group. */
@@ -15,6 +17,7 @@ export interface PersistedCollapsedProjects {
   collapsedProjectKeys?: string[];
   collapsedWorkspaceGroupKeys?: string[];
   collapsedStatusGroupKeys?: string[];
+  collapsedParentWorkspaceKeys?: string[];
   collapsedPinned?: boolean;
   collapsedWorkspaces?: boolean;
   collapsedPlugins?: boolean;
@@ -28,6 +31,7 @@ export const PersistedCollapsedProjectsSchema: z.ZodType<PersistedCollapsedProje
   collapsedWorkspaceGroupKeys: z.array(z.string()).optional(),
   // COMPAT(sidebarWorkspaceGroupCollapse): added in v0.4.0, remove after 2027-02-14.
   collapsedStatusGroupKeys: z.array(z.string()).optional(),
+  collapsedParentWorkspaceKeys: z.array(z.string()).optional(),
   collapsedPinned: z.boolean().optional(),
   collapsedWorkspaces: z.boolean().optional(),
   collapsedPlugins: z.boolean().optional(),
@@ -76,6 +80,19 @@ export function toggleWorkspaceGroupCollapsed(
   return { ...state, collapsedWorkspaceGroupKeys: next };
 }
 
+export function toggleParentWorkspaceCollapsed(
+  state: CollapsedProjectsState,
+  workspaceKey: string,
+): CollapsedProjectsState {
+  const next = new Set(state.collapsedParentWorkspaceKeys);
+  if (next.has(workspaceKey)) {
+    next.delete(workspaceKey);
+  } else {
+    next.add(workspaceKey);
+  }
+  return { ...state, collapsedParentWorkspaceKeys: next };
+}
+
 export function setProjectCollapsed(
   state: CollapsedProjectsState,
   projectKey: string,
@@ -93,6 +110,7 @@ export function setProjectCollapsed(
 export function serializeCollapsedProjects(state: CollapsedProjectsState): {
   collapsedProjectKeys: string[];
   collapsedWorkspaceGroupKeys: string[];
+  collapsedParentWorkspaceKeys: string[];
   collapsedPinned: boolean;
   collapsedWorkspaces: boolean;
   collapsedPlugins: boolean;
@@ -101,6 +119,7 @@ export function serializeCollapsedProjects(state: CollapsedProjectsState): {
   return {
     collapsedProjectKeys: Array.from(state.collapsedProjectKeys),
     collapsedWorkspaceGroupKeys: Array.from(state.collapsedWorkspaceGroupKeys),
+    collapsedParentWorkspaceKeys: Array.from(state.collapsedParentWorkspaceKeys),
     collapsedPinned: state.collapsedPinned,
     collapsedWorkspaces: state.collapsedWorkspaces,
     collapsedPlugins: state.collapsedPlugins,
@@ -125,6 +144,9 @@ export function mergePersistedCollapsedProjects<S extends CollapsedProjectsState
       persisted.collapsedStatusGroupKeys ??
       Array.from(current.collapsedWorkspaceGroupKeys),
   );
+  const restoredParentWorkspaces = deserializeCollapsedKeys(
+    persisted.collapsedParentWorkspaceKeys ?? Array.from(current.collapsedParentWorkspaceKeys),
+  );
   const restoredPinned = persisted.collapsedPinned ?? current.collapsedPinned;
   const restoredWorkspaces = persisted.collapsedWorkspaces ?? current.collapsedWorkspaces;
   const restoredPlugins = persisted.collapsedPlugins ?? current.collapsedPlugins;
@@ -132,6 +154,7 @@ export function mergePersistedCollapsedProjects<S extends CollapsedProjectsState
   if (
     areSetsEqual(current.collapsedProjectKeys, restoredProjects) &&
     areSetsEqual(current.collapsedWorkspaceGroupKeys, restoredWorkspaceGroups) &&
+    areSetsEqual(current.collapsedParentWorkspaceKeys, restoredParentWorkspaces) &&
     current.collapsedPinned === restoredPinned &&
     current.collapsedWorkspaces === restoredWorkspaces &&
     current.collapsedPlugins === restoredPlugins &&
@@ -143,6 +166,7 @@ export function mergePersistedCollapsedProjects<S extends CollapsedProjectsState
     ...current,
     collapsedProjectKeys: restoredProjects,
     collapsedWorkspaceGroupKeys: restoredWorkspaceGroups,
+    collapsedParentWorkspaceKeys: restoredParentWorkspaces,
     collapsedPinned: restoredPinned,
     collapsedWorkspaces: restoredWorkspaces,
     collapsedPlugins: restoredPlugins,

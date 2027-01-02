@@ -226,3 +226,79 @@ describe("partitionSidebarGroupRows & resolveSidebarGroupVisibility", () => {
     ).toBeNull();
   });
 });
+
+describe("partitionSidebarGroupRows with nested child workspaces", () => {
+  function selectNested(input: {
+    items: readonly Item[];
+    parentIndex: number;
+    childIndexes: readonly number[];
+    activeSelectionKey: string | null;
+  }) {
+    const childKeys = new Set(input.childIndexes.map((index) => input.items[index]!.key));
+    const partitioned = partitionSidebarGroupRows({
+      items: input.items,
+      collapsed: false,
+      expanded: false,
+      policy: workspacePolicy,
+      toRow: (item) => item,
+      order: null,
+      listTestID: "list",
+      moreTestID: "more",
+      isNestedChild: (item) => childKeys.has(item.key),
+    });
+    return resolveSidebarGroupVisibility(partitioned, input.activeSelectionKey);
+  }
+
+  it("pulls an open parent past the limit up together with its expanded children", () => {
+    const items = rows(Array(11).fill("done"));
+    const result = selectNested({
+      items,
+      parentIndex: 8,
+      childIndexes: [9, 10],
+      activeSelectionKey: items[8]!.key,
+    });
+
+    expect(result.leading).toBe(items[8]);
+    expect(result.items).toEqual([items[9], items[10], ...items.slice(0, 7)]);
+    expect(result.more?.hiddenCount).toBe(1);
+  });
+
+  it("pulls up the whole family when the open workspace is a child", () => {
+    const items = rows(Array(11).fill("done"));
+    const result = selectNested({
+      items,
+      parentIndex: 8,
+      childIndexes: [9, 10],
+      activeSelectionKey: items[10]!.key,
+    });
+
+    expect(result.leading).toBe(items[8]);
+    expect(result.items.slice(0, 2)).toEqual([items[9], items[10]]);
+  });
+
+  it("keeps children that cross the limit with a parent inside it", () => {
+    const items = rows(Array(11).fill("done"));
+    const result = selectNested({
+      items,
+      parentIndex: 6,
+      childIndexes: [7, 8],
+      activeSelectionKey: null,
+    });
+
+    expect(result.items).toEqual(items.slice(0, 9));
+    expect(result.more?.hiddenCount).toBe(2);
+  });
+
+  it("never shows an active child past the limit without its parent", () => {
+    const items = rows([...Array(9).fill("done"), "running", "done"]);
+    const result = selectNested({
+      items,
+      parentIndex: 8,
+      childIndexes: [9],
+      activeSelectionKey: null,
+    });
+
+    expect(result.items).toEqual([...items.slice(0, 7), items[8], items[9]]);
+    expect(result.more?.hiddenCount).toBe(2);
+  });
+});

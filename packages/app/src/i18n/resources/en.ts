@@ -1493,6 +1493,10 @@ export const en = {
     statusGroupAccessibility: "{{label}} group",
     heartbeatCount_one: "{{count}} heartbeat",
     heartbeatCount_other: "{{count}} heartbeats",
+    nestedChildren: {
+      expand: "Show child workspaces ({{count}})",
+      collapse: "Hide child workspaces ({{count}})",
+    },
     statusBucket: {
       needsInput: "Needs input",
       failed: "Failed",
